@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ed-Watch AI Proctoring — Standalone Dev Sandbox</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --muted: #334155; --text: #f8fafc;
+      --sub: #94a3b8; --primary: #3b82f6; --green: #10b981; --red: #ef4444; --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1240px; margin: 0 auto; display: grid; gap: 18px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--muted); padding-bottom: 12px; }
+    h1 { font-size: 18px; margin: 0; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--muted); }
+    .badge.ok { background: rgba(16,185,129,.2); color: #34d399; }
+    .badge.warn { background: rgba(245,158,11,.2); color: #fbbf24; }
+    .badge.err { background: rgba(239,68,68,.2); color: #f87171; }
+    .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--muted); border-radius: 12px; padding: 16px; }
+    video { width: 100%; border-radius: 8px; background: #000; display: block; }
+    .cam-wrap { position: relative; border-radius: 8px; overflow: hidden; background: #000; }
+    .cam { transform: scaleX(-1); aspect-ratio: 4/3; object-fit: cover; }
+    #camOverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    button { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button.sec { background: var(--muted); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    select { background: var(--bg); color: var(--text); border: 1px solid var(--muted); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    .cam-row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: start; margin-top: 10px; }
+    .ref-box { border: 1px solid var(--muted); border-radius: 8px; padding: 6px; background: rgba(15,23,42,.6); text-align: center; }
+    .ref-box img { width: 100%; border-radius: 6px; aspect-ratio: 4/3; object-fit: cover; transform: scaleX(-1); background: #000; }
+    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
+    .metric { background: rgba(15,23,42,.6); border: 1px solid var(--muted); border-radius: 8px; padding: 8px 10px; }
+    .metric .lbl { font-size: 10px; text-transform: uppercase; color: var(--sub); }
+    .metric .val { font-size: 13px; font-weight: 600; margin-top: 2px; }
+    .log { margin-top: 12px; max-height: 165px; overflow-y: auto; background: rgba(15,23,42,.8); border: 1px solid var(--muted); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; }
+    .log-item { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(51,65,85,.4); }
+    .progress-bar { height: 8px; background: var(--muted); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: var(--green); width: 0%; transition: width .2s; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal-backdrop.open { display: flex; }
+    .modal { background: var(--card); border: 1px solid var(--muted); border-radius: 14px; padding: 20px; max-width: 440px; width: 100%; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Ed-Watch AI Proctoring — Standalone Dev Sandbox (No Docker Required)</h1>
+        <div style="font-size:12px;color:var(--sub);margin-top:4px;">
+          MediaPipe FaceDetector &amp; FaceLandmarker + Faceplugin Liveness + OpenCV SFace Identity + Bounding Box HUD + Auto-Pause on Absence/Tab-Switch
+        </div>
+      </div>
+      <div class="row" style="margin:0;">
+        <span id="statusBadge" class="badge">Not Enrolled</span>
+        <span id="progressBadge" class="badge ok">Progress: Tracking</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- Left: Video Player + Progress Tracking -->
+      <div class="card">
+        <video id="lessonVideo" controls playsinline crossorigin="anonymous">
+          <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4" type="video/mp4" />
+        </video>
+        <div class="row" style="justify-content:space-between;">
+          <div style="font-size:13px;">
+            Playback: <strong id="timeLabel">0s / 0s (0%)</strong> · Synced: <strong id="syncedLabel">0%</strong>
+          </div>
+          <div class="row" style="margin:0;">
+            <label style="font-size:12px;color:var(--sub);">
+              <input type="checkbox" id="pauseNoFaceToggle" checked /> Auto-pause if No Face
+            </label>
+            <button type="button" class="sec" id="triggerModalBtn">Simulate Check</button>
+          </div>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+        <div style="font-size:11px;color:var(--sub);margin-top:6px;">
+          Checkpoints: 25% · 50% · 75% · 90% · 100% · Walk away from camera or switch tabs to test automatic pause &amp; progress suspension.
+        </div>
+      </div>
+
+      <!-- Right: Live Camera + Bounding Box Overlay + Reference Preview + Telemetry -->
+      <div class="card">
+        <div class="row" style="margin-top:0;justify-content:space-between;">
+          <strong style="font-size:13px;">Developer AI Monitor</strong>
+          <div class="row" style="margin:0;">
+            <select id="livenessModeSelect" title="Liveness Mode">
+              <option value="hybrid">Hybrid Liveness (CNN + Motion/Blink)</option>
+              <option value="passive">Strict Passive (Faceplugin CNN only)</option>
+            </select>
+            <label style="font-size:12px;color:var(--sub);">
+              <input type="checkbox" id="autoPoll" checked /> Auto (2s)
+            </label>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:8px;">
+          <button type="button" id="enrollBtn">1. Calibrate &amp; Enroll Face</button>
+          <button type="button" id="checkBtn" class="sec">2. Run Check Now</button>
+        </div>
+
+        <div class="cam-row">
+          <div class="cam-wrap">
+            <video id="camVideo" class="cam" autoplay muted playsinline></video>
+            <canvas id="camOverlay"></canvas>
+          </div>
+          <div class="ref-box">
+            <div style="font-size:10px;color:var(--sub);margin-bottom:4px;text-transform:uppercase;">Comparing Against</div>
+            <img id="refPhotoImg" alt="Not enrolled" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+            <div id="refStatusText" style="font-size:10px;color:var(--sub);margin-top:4px;">Not enrolled</div>
+          </div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric"><div class="lbl">Face Detection</div><div class="val" id="mFace">—</div></div>
+          <div class="metric"><div class="lbl">Liveness</div><div class="val" id="mLive">—</div></div>
+          <div class="metric"><div class="lbl">Identity (SFace)</div><div class="val" id="mId">—</div></div>
+          <div class="metric"><div class="lbl">Pose / Gaze</div><div class="val" id="mPose">—</div></div>
+        </div>
+
+        <div class="log" id="devLog">
+          <div style="color:var(--sub);">Look at camera and click "1. Calibrate &amp; Enroll Face" first.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal">
+      <h3 id="modalTitle" style="margin-top:0;">Verification Required</h3>
+      <p id="modalDesc" style="font-size:13px;color:var(--sub);"></p>
+      <div id="modalAlert" style="display:none;padding:8px 10px;border-radius:8px;background:rgba(239,68,68,.15);color:#fca5a5;font-size:12px;margin-bottom:10px;"></div>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" id="modalActionBtn">Verify &amp; Resume</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const CHECKPOINTS = [25, 50, 75, 90, 100];
+    let refEmbedding = null;
+    let prevBbox = null;
+    let progressSuspended = false;
+    let syncedPct = 0;
+    const sentCheckpoints = new Set();
+    let checking = false;
+    let modalMode = null;
+
+    const lessonVideo = document.getElementById("lessonVideo");
+    const camVideo = document.getElementById("camVideo");
+    const camOverlay = document.getElementById("camOverlay");
+    const statusBadge = document.getElementById("statusBadge");
+    const progressBadge = document.getElementById("progressBadge");
+    const devLog = document.getElementById("devLog");
+
+    function logEvent(status, ok, detail) {
+      const div = document.createElement("div");
+      div.className = "log-item";
+      const t = new Date().toLocaleTimeString();
+      div.innerHTML = `<span style="color:var(--sub)">${t}</span><strong style="color:${ok ? "var(--green)" : "var(--red)"}">${status}</strong><span style="color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${detail || ""}</span>`;
+      devLog.prepend(div);
+      while (devLog.children.length > 15) devLog.lastChild.remove();
+    }
+
+    function captureCamB64() {
+      if (!camVideo.videoWidth) return null;
+      const c = document.createElement("canvas");
+      c.width = camVideo.videoWidth;
+      c.height = camVideo.videoHeight;
+      c.getContext("2d").drawImage(camVideo, 0, 0);
+      return c.toDataURL("image/jpeg", 0.85);
+    }
+
+    function drawOverlay(res) {
+      const rect = camVideo.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      camOverlay.width = rect.width;
+      camOverlay.height = rect.height;
+      const ctx = camOverlay.getContext("2d");
+      ctx.clearRect(0, 0, camOverlay.width, camOverlay.height);
+
+      if (!res || res.face_count === 0 || !res.bbox) {
+        ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
+        ctx.fillRect(0, 0, camOverlay.width, camOverlay.height);
+        ctx.fillStyle = "#fecaca";
+        ctx.font = "bold 14px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("NO FACE DETECTED (WALKED AWAY)", camOverlay.width / 2, camOverlay.height / 2);
+        return;
+      }
+
+      // Mirror X coordinate because video is CSS mirrored (-scaleX)
+      const [nx, ny, nw, nh] = res.bbox;
+      const x = (1 - nx - nw) * camOverlay.width;
+      const y = ny * camOverlay.height;
+      const w = nw * camOverlay.width;
+      const h = nh * camOverlay.height;
+
+      const color = res.verified ? "#10b981" : "#ef4444";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(x, y, w, h);
+
+      const idTxt = res.similarity_score != null ? `ID ${(res.similarity_score * 100).toFixed(0)}%` : "No ID";
+      const poseTxt = res.head_pose_warning ? "Turned" : "Focused";
+      const label = `${res.status} | ${poseTxt} | ${idTxt}`;
+      ctx.font = "bold 11px system-ui";
+      const tw = ctx.measureText(label).width + 10;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, Math.max(0, y - 20), tw, 18);
+      ctx.fillStyle = "#fff";
+      ctx.fillText(label, x + 5, Math.max(13, y - 7));
+    }
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+        camVideo.srcObject = stream;
+      } catch (e) {
+        logEvent("CAMERA_UNAVAILABLE", false, e.message);
+      }
+    }
+
+    async function enrollFace() {
+      const b64 = captureCamB64();
+      if (!b64) return alert("Camera not ready yet");
+
+      // Step 1: Calibrate (check 1 face + Focused)
+      const calResp = await fetch("/api/v1/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_base64: b64, check_liveness: false, check_identity: false, check_gaze_pose: true })
+      });
+      const cal = await calResp.json();
+      drawOverlay(cal);
+      if (cal.face_count !== 1) {
+        logEvent("CALIBRATION_FAILED", false, `Detected ${cal.face_count} face(s). Need exactly 1.`);
+        return;
+      }
+      if (cal.head_pose_warning) {
+        logEvent("CALIBRATION_FAILED", false, `Look straight at camera (${cal.head_pose_warning})`);
+        return;
+      }
+
+      // Step 2: Extract 128-d SFace embedding
+      const r = await fetch("/api/v1/extract-embedding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_base64: b64 })
+      });
+      const data = await r.json();
+      if (data.ok) {
+        refEmbedding = data.embedding;
+        document.getElementById("refPhotoImg").src = b64;
+        document.getElementById("refStatusText").textContent = "Calibrated & Enrolled";
+        statusBadge.textContent = "Enrolled (128-d SFace)";
+        statusBadge.className = "badge ok";
+        logEvent("ENROLLED", true, "Calibrated (1 face, Focused) & 128-d SFace saved");
+      } else {
+        logEvent(data.error || "ENROLL_FAILED", false, "Ensure 1 clear face is visible");
+      }
+    }
+
+    async function runCheck() {
+      if (checking) return null;
+      const b64 = captureCamB64();
+      if (!b64) return null;
+      checking = true;
+      try {
+        const mode = document.getElementById("livenessModeSelect").value;
+        const r = await fetch("/api/v1/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            image_base64: b64,
+            reference_embedding: refEmbedding,
+            check_liveness: true,
+            check_identity: Boolean(refEmbedding),
+            check_gaze_pose: true,
+            liveness_mode: mode,
+            motion_detected: Boolean(prevBbox)
+          })
+        });
+        const res = await r.json();
+        drawOverlay(res);
+
+        // Track subtle inter-frame facial movement for hybrid liveness
+        if (res.bbox && prevBbox) {
+          const delta = Math.abs(res.bbox[0] - prevBbox[0]) + Math.abs(res.bbox[1] - prevBbox[1]);
+          prevBbox = delta > 0.001 ? res.bbox : prevBbox;
+        } else if (res.bbox) {
+          prevBbox = res.bbox;
+        } else {
+          prevBbox = null;
+        }
+
+        document.getElementById("mFace").textContent = `${res.face_count} face(s)`;
+        const cnnScore = res.liveness_score != null ? `CNN ${res.liveness_score.toFixed(2)}` : "";
+        document.getElementById("mLive").textContent = res.is_live === true ? `Live (${cnnScore})` : res.is_live === false ? `Spoof (${cnnScore})` : "—";
+        document.getElementById("mId").textContent = res.identity_matched === true ? `Match (${(res.similarity_score * 100).toFixed(0)}%)` : res.identity_matched === false ? `Mismatch (${(res.similarity_score * 100).toFixed(0)}%)` : "Not enrolled";
+        document.getElementById("mPose").textContent = res.head_pose_warning || res.eye_gaze_warning || "Focused";
+        statusBadge.textContent = res.status;
+        statusBadge.className = `badge ${res.verified ? "ok" : "err"}`;
+        logEvent(res.status, res.verified, res.head_pose_warning || res.eye_gaze_warning || res.reason);
+
+        // Auto-pause video when user walks away from camera
+        if (res.status === "NO_FACE" && document.getElementById("pauseNoFaceToggle").checked && !lessonVideo.paused && !modalMode) {
+          openModal("no_face", "Playback Paused — No Face Detected", "You walked away from the camera. Return to the camera and click Verify & Resume.");
+        }
+        return res;
+      } finally {
+        checking = false;
+      }
+    }
+
+    function openModal(mode, title, desc) {
+      modalMode = mode;
+      progressSuspended = true;
+      lessonVideo.pause();
+      progressBadge.textContent = "Progress: Suspended";
+      progressBadge.className = "badge warn";
+      document.getElementById("modalTitle").textContent = title;
+      document.getElementById("modalDesc").textContent = desc;
+      document.getElementById("modalAlert").style.display = "none";
+      document.getElementById("modalBackdrop").classList.add("open");
+    }
+
+    function closeModal() {
+      modalMode = null;
+      progressSuspended = false;
+      progressBadge.textContent = "Progress: Tracking";
+      progressBadge.className = "badge ok";
+      document.getElementById("modalBackdrop").classList.remove("open");
+      lessonVideo.play().catch(() => {});
+    }
+
+    document.getElementById("enrollBtn").onclick = enrollFace;
+    document.getElementById("checkBtn").onclick = runCheck;
+    document.getElementById("triggerModalBtn").onclick = () =>
+      openModal("periodic", "Periodic Presence & Liveness Check", "Playback is paused. Look at your camera and click Verify & Resume.");
+
+    document.getElementById("modalActionBtn").onclick = async () => {
+      if (modalMode === "tab") {
+        closeModal();
+        return;
+      }
+      const res = await runCheck();
+      if (res && res.verified) {
+        closeModal();
+      } else {
+        const el = document.getElementById("modalAlert");
+        el.textContent = res ? `${res.status}: ${res.reason}` : "Camera not ready";
+        el.style.display = "block";
+      }
+    };
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && !lessonVideo.paused) {
+        logEvent("TAB_HIDDEN", false, "Tab switched — playback paused");
+        openModal("tab", "Playback Paused — Tab Switched", "You navigated away from the classroom tab. Video playback and progress were paused.");
+      }
+    });
+
+    lessonVideo.addEventListener("timeupdate", () => {
+      const dur = lessonVideo.duration || 0;
+      const cur = lessonVideo.currentTime || 0;
+      const pct = dur > 0 ? Math.min(100, Math.round((cur / dur) * 100)) : 0;
+      document.getElementById("timeLabel").textContent = `${Math.round(cur)}s / ${Math.round(dur)}s (${pct}%)`;
+      document.getElementById("progressFill").style.width = `${pct}%`;
+      if (!progressSuspended && dur > 0) {
+        for (const cp of CHECKPOINTS) {
+          if (pct >= cp && !sentCheckpoints.has(cp)) {
+            sentCheckpoints.add(cp);
+            syncedPct = cp;
+            document.getElementById("syncedLabel").textContent = `${syncedPct}%`;
+            logEvent(`PROGRESS_${cp}%`, true, `Checkpoint ${cp}% validated`);
+          }
+        }
+      }
+    });
+
+    setInterval(() => {
+      if (document.getElementById("autoPoll").checked && !modalMode) runCheck();
+    }, 2000);
+
+    startCamera();
+  </script>
+</body>
+</html>
