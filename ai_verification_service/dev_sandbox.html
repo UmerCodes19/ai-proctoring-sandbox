@@ -940,8 +940,17 @@
       }
     }
 
+    let anomalyPauseRewindTarget = null;
+
     function showPauseOverlay(title, desc) {
       pausedByAnomaly = true;
+      // Record rewind target so resuming never leaves an unverified bucket gap (e.g., missed Block 4)
+      if (anomalyPauseRewindTarget === null) {
+        const curBucket = Math.floor(currentPlayhead / BUCKET_SIZE);
+        anomalyPauseRewindTarget = !verifiedBuckets.has(curBucket)
+          ? curBucket * BUCKET_SIZE
+          : Math.max(0, currentPlayhead - 2.0);
+      }
       activePlayer?.pause();
       document.getElementById("pauseOverlayTitle").textContent = title;
       document.getElementById("pauseOverlayDesc").textContent = desc;
@@ -952,6 +961,24 @@
     function hidePauseOverlay() {
       pausedByAnomaly = false;
       pauseOverlay.classList.remove("open");
+    }
+
+    function resumeWithSmartRewind(reasonLabel) {
+      const target = anomalyPauseRewindTarget;
+      anomalyPauseRewindTarget = null;
+      hidePauseOverlay();
+      if (target !== null && activePlayer) {
+        activePlayer.seekTo?.(target);
+        currentPlayhead = target;
+        lastTickPlayhead = target;
+        lastTickWallMs = performance.now();
+        addAuditRow("AI_GUARD", target, target, currentRate, "RECORDED", `${reasonLabel} (rewound to ${fmtSec(target)} so block is not missed)`);
+        logEvent("AUTO_RESUMED", true, `Resumed @ ${fmtSec(target)} (no missed block)`);
+      } else {
+        addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "RECORDED", reasonLabel);
+        logEvent("AUTO_RESUMED", true, reasonLabel);
+      }
+      activePlayer?.play();
     }
 
     /* ---------------- Camera & Verification ---------------- */
@@ -1107,10 +1134,7 @@
           !stopReasons.cameraLost &&
           !stopReasons.leaseSuperseded
         ) {
-          hidePauseOverlay();
-          addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "RECORDED", "Learner verified again — auto-resuming playback");
-          logEvent("AUTO_RESUMED", true, "Verified again — video resumed automatically");
-          activePlayer?.play();
+          resumeWithSmartRewind("Learner verified again — auto-resuming");
         }
       }
 
@@ -1422,9 +1446,11 @@
 
     document.getElementById("overlayVerifyResumeBtn").onclick = async () => {
       const res = await runCheck();
-      if (res && extractAnomalies(res).length === 0) {
-        hidePauseOverlay();
-        activePlayer?.play();
+      if (res) {
+        const blocking = extractAnomalies(res).filter((a) => a.color === "#ef4444" || a.code === "ENROLLMENT_REQUIRED");
+        if (blocking.length === 0) {
+          resumeWithSmartRewind("Manual Verify & Resume");
+        }
       }
     };
 
