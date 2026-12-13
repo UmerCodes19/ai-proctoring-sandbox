@@ -1297,6 +1297,34 @@
           }),
         });
         const res = await r.json();
+        // If single-frame CNN flags SPOOF on the enrolled user (e.g., glasses glare / DroidCam),
+        // silently confirm with a quick 3-frame 3D motion burst before raising a spoof alarm.
+        if (
+          refEmbedding &&
+          res.status === "SPOOF_DETECTED" &&
+          res.identity_matched === true &&
+          !(res.temporal_signals && res.temporal_signals.replay_loop_detected)
+        ) {
+          const burstFrames = await captureBurst(3, 250);
+          if (burstFrames.length >= 2) {
+            const br = await fetch("/api/v1/verify-burst", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                frames_base64: burstFrames,
+                reference_embedding: refEmbedding,
+                check_liveness: true,
+                check_identity: true,
+                check_gaze_pose: true,
+                session_id: sessionId,
+                camera_meta: activeTrackMeta,
+              }),
+            });
+            const bres = await br.json();
+            renderTelemetry(bres);
+            return bres;
+          }
+        }
         renderTelemetry(res);
         return res;
       } finally {

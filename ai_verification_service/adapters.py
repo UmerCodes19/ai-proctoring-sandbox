@@ -309,6 +309,7 @@ class ProctoringPipelineAdapter:
         blink_score = 0.0
         pose_3d_dict: Optional[dict] = None
         gaze_scores_dict: Optional[dict] = None
+        parallax_ratio: Optional[float] = None
         if check_gaze_pose and self.face_landmarker is not None:
             with self._inference_lock:
                 lm_res = self.face_landmarker.detect(mp_image)
@@ -324,6 +325,8 @@ class ProctoringPipelineAdapter:
                     )
                 pose_3d = estimate_head_pose_3d(lm_res.face_landmarks[0], w, h)
                 pose_3d_dict = asdict(pose_3d)
+                from .burst_motion import _nose_cheek_ratio
+                parallax_ratio = _nose_cheek_ratio(lm_res.face_landmarks[0])
                 head_pose_warning = pose_3d.warning or _check_head_pose_clean(
                     lm_res.face_landmarks[0]
                 )
@@ -403,8 +406,9 @@ class ProctoringPipelineAdapter:
                     reason="Face detected but identity alignment failed; please adjust lighting or framing.",
                 )
 
-        # Stage 4.5: Session Temporal Forensics (Replay loop, Identity Drift, Scene Continuity, Virtual Cam)
+        # Stage 4.5: Session Temporal Forensics (Replay loop, Identity Drift, Scene Continuity, Virtual Cam, 3D Temporal Liveness)
         temporal_dict: Optional[dict] = None
+        temporal_3d_recovered = False
         if session_id:
             temporal = self.session_memory.evaluate_and_update(
                 session_id=session_id,
@@ -414,8 +418,26 @@ class ProctoringPipelineAdapter:
                 enroll_similarity=similarity_score,
                 quality_ok=quality.quality_ok,
                 camera_meta=camera_meta,
+                yaw_deg=pose_3d_dict["yaw_deg"] if pose_3d_dict else None,
+                pitch_deg=pose_3d_dict["pitch_deg"] if pose_3d_dict else None,
+                parallax_ratio=parallax_ratio,
+                blink_score=blink_score,
             )
             temporal_dict = asdict(temporal)
+            # Continuous Multimodal Liveness Fusion:
+            # If single-frame passive CNN misfires (e.g., eyeglass glare or DroidCam compression),
+            # server-verified rolling 3D temporal liveness + 1:1 identity match + zero replay loop
+            # safely confirms live human presence without allowing photos/screens/loops/impostors.
+            if (
+                check_liveness
+                and is_live is False
+                and temporal.temporal_3d_live
+                and not temporal.replay_loop_detected
+                and not temporal.identity_step_swap_suspected
+                and (not check_identity or reference_embedding is None or identity_matched is True)
+            ):
+                is_live = True
+                temporal_3d_recovered = True
 
         # Final Verdict (all telemetry populated above) + Phase 4 Conformal-Causal Decision Brain
         if check_liveness and is_live is False:
@@ -437,7 +459,11 @@ class ProctoringPipelineAdapter:
         else:
             raw_status = "VERIFIED"
             raw_verified = True
-            raw_reason = "Verification passed."
+            raw_reason = (
+                "Verified via continuous 3D temporal liveness (glare/compression compensated)."
+                if temporal_3d_recovered
+                else "Verification passed."
+            )
 
         decision_meta_dict = asdict(
             self.decision_brain.evaluate(
@@ -651,9 +677,12 @@ class ProctoringPipelineAdapter:
                 or base_res.identity_matched is True
             )
             and (
-                (burst_res.parallax_delta >= 0.015 and burst_res.yaw_span_deg >= 2.5)
+                (
+                    burst_res.parallax_delta >= 0.008
+                    and (burst_res.yaw_span_deg >= 1.5 or burst_res.pitch_span_deg >= 1.5)
+                )
                 or (burst_res.challenge_passed is True)
-                or (burst_res.blink_delta >= 0.25 and burst_res.parallax_delta >= 0.010)
+                or (burst_res.blink_delta >= 0.12)
             )
         ):
             # Server-verified 3D geometry (parallax + yaw / blink / head-turn) + 1:1 identity

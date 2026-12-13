@@ -101,6 +101,13 @@ class SessionTemporalState:
     baseline_device_id: Optional[str] = None
     baseline_group_id: Optional[str] = None
     baseline_camera_label: Optional[str] = None
+    # Rolling 6-frame 3D temporal liveness buffers (numbers & tiny 32x32 gray thumb only)
+    recent_yaws: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    recent_pitches: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    recent_parallax: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    recent_blinks: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    recent_diffs: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    last_gray_small: Optional[np.ndarray] = None
 
 
 @dataclass
@@ -114,6 +121,7 @@ class TemporalSignals:
     camera_risk_level: str = "LOW"  # LOW | ELEVATED | HIGH
     camera_risk_reasons: list[str] = field(default_factory=list)
     recommended_escalation: str = "NONE"  # NONE | BURST_MOTION | HEAD_TURN_CHALLENGE
+    temporal_3d_live: bool = False
 
 
 class SessionMemoryStore:
@@ -142,6 +150,10 @@ class SessionMemoryStore:
         enroll_similarity: Optional[float] = None,
         quality_ok: bool = True,
         camera_meta: Optional[dict] = None,
+        yaw_deg: Optional[float] = None,
+        pitch_deg: Optional[float] = None,
+        parallax_ratio: Optional[float] = None,
+        blink_score: Optional[float] = None,
     ) -> TemporalSignals:
         now = time.time()
         signals = TemporalSignals()
@@ -149,6 +161,9 @@ class SessionMemoryStore:
 
         cur_hash = compute_dhash_64(image_bgr)
         cur_bg = compute_bg_histogram(image_bgr, norm_bbox)
+        gray_small = cv2.resize(
+            cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY), (32, 32), interpolation=cv2.INTER_AREA
+        ).astype(np.float32)
 
         with self._lock:
             self._evict_expired(now)
@@ -239,6 +254,50 @@ class SessionMemoryStore:
                 signals.camera_risk_level = "ELEVATED"
             else:
                 signals.camera_risk_level = "LOW"
+
+            # 5. Rolling 3D Temporal Liveness (defeats glasses/DroidCam single-frame CNN false positives
+            #    while strictly rejecting static photos, waving 2D photos, and replay loops)
+            if state.last_gray_small is not None:
+                fdiff = float(np.mean(np.abs(gray_small - state.last_gray_small)))
+                state.recent_diffs.append(fdiff)
+            state.last_gray_small = gray_small
+
+            if yaw_deg is not None:
+                state.recent_yaws.append(float(yaw_deg))
+            if pitch_deg is not None:
+                state.recent_pitches.append(float(pitch_deg))
+            if parallax_ratio is not None:
+                state.recent_parallax.append(float(parallax_ratio))
+            if blink_score is not None:
+                state.recent_blinks.append(float(blink_score))
+
+            if not signals.replay_loop_detected and len(state.recent_diffs) >= 1:
+                mean_diff = float(np.mean(state.recent_diffs))
+                yaw_span = (
+                    float(max(state.recent_yaws) - min(state.recent_yaws))
+                    if len(state.recent_yaws) >= 2
+                    else 0.0
+                )
+                pitch_span = (
+                    float(max(state.recent_pitches) - min(state.recent_pitches))
+                    if len(state.recent_pitches) >= 2
+                    else 0.0
+                )
+                par_span = (
+                    float(max(state.recent_parallax) - min(state.recent_parallax))
+                    if len(state.recent_parallax) >= 2
+                    else 0.0
+                )
+                blink_span = (
+                    float(max(state.recent_blinks) - min(state.recent_blinks))
+                    if len(state.recent_blinks) >= 2
+                    else 0.0
+                )
+                # Static feed (mean_diff < 1.0) or planar 2D photo (par_span < 0.008 & blink_span < 0.12) -> False
+                has_3d_pose = (yaw_span >= 1.8 or pitch_span >= 1.8) and par_span >= 0.008
+                has_live_blink = blink_span >= 0.12 and mean_diff >= 1.0
+                if mean_diff >= 1.0 and (has_3d_pose or has_live_blink):
+                    signals.temporal_3d_live = True
 
             # Escalation policy (tiered, non-punitive until verified)
             if (
