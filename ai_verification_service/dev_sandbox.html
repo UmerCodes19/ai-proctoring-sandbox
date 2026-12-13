@@ -665,8 +665,11 @@
           if (id) return { provider: "youtube", id };
         }
         if (host === "vimeo.com" || host === "player.vimeo.com") {
-          const m = u.pathname.match(/\/(?:video\/)?(\d+)/);
-          if (m) return { provider: "vimeo", id: m[1] };
+          const m = u.pathname.match(/\/(?:video\/)?(\d+)(?:\/([a-zA-Z0-9]+))?/);
+          if (m) {
+            const hash = m[2] || u.searchParams.get("h") || "";
+            return { provider: "vimeo", id: m[1], hash };
+          }
         }
       } catch {}
       return null;
@@ -751,29 +754,75 @@
         };
       } else if (parsed.provider === "vimeo") {
         await loadScriptOnce("https://player.vimeo.com/api/player.js", () => Boolean(window.Vimeo && window.Vimeo.Player));
-        const iframe = document.createElement("iframe");
-        iframe.src = `https://player.vimeo.com/video/${parsed.id}?dnt=1`;
-        iframe.allow = "autoplay; fullscreen; picture-in-picture";
-        mount.prepend(iframe);
-        const vp = new window.Vimeo.Player(iframe);
+        const host = document.createElement("div");
+        host.style.cssText = "width:100%;height:100%;position:relative;";
+        mount.prepend(host);
+        const vimeoUrl = parsed.hash
+          ? `https://vimeo.com/${parsed.id}/${parsed.hash}`
+          : `https://vimeo.com/${parsed.id}`;
+        const vp = new window.Vimeo.Player(host, {
+          url: vimeoUrl,
+          dnt: true,
+          responsive: false,
+        });
+        await vp.ready();
+        const vIframe = host.querySelector("iframe");
+        if (vIframe) {
+          vIframe.style.cssText = "width:100%;height:100%;border:0;display:block;";
+          vIframe.allow = "autoplay; fullscreen; picture-in-picture";
+        }
         let vmTime = 0, vmDur = 0, vmRate = 1, vmPlaying = false;
-        vp.getDuration().then((d) => { vmDur = d || 0; videoDuration = vmDur; renderBuckets(); updateRecordBanner(); }).catch(() => {});
-        vp.on("timeupdate", (d) => { vmTime = d.seconds || 0; if (d.duration) { vmDur = d.duration; videoDuration = vmDur; } });
-        vp.on("play", () => { vmPlaying = true; onPlayerPlayState(true); });
-        vp.on("pause", () => { vmPlaying = false; onPlayerPlayState(false); });
-        vp.on("ended", () => { vmPlaying = false; onPlayerPlayState(false); });
+        const setVimeoDuration = (d) => {
+          if (d && d !== vmDur) {
+            vmDur = d;
+            videoDuration = vmDur;
+            renderBuckets();
+            updateRecordBanner();
+          }
+        };
+        vp.getDuration().then(setVimeoDuration).catch(() => {});
+        vp.getPlaybackRate().then((r) => { vmRate = r || 1; }).catch(() => {});
+        vp.on("loaded", () => { vp.getDuration().then(setVimeoDuration).catch(() => {}); });
+        vp.on("timeupdate", (d) => {
+          vmTime = d.seconds || 0;
+          if (d.duration) setVimeoDuration(d.duration);
+          if (!vmPlaying && !pausedByAnomaly) {
+            // Catch cases where Vimeo begins playing before play event fires
+            vp.getPaused().then((isPaused) => {
+              if (!isPaused && !vmPlaying) { vmPlaying = true; onPlayerPlayState(true); }
+            }).catch(() => {});
+          }
+        });
+        vp.on("play", () => { if (!vmPlaying) { vmPlaying = true; onPlayerPlayState(true); } });
+        vp.on("playing", () => { if (!vmPlaying) { vmPlaying = true; onPlayerPlayState(true); } });
+        vp.on("pause", () => { if (vmPlaying) { vmPlaying = false; onPlayerPlayState(false); } });
+        vp.on("ended", () => { if (vmPlaying) { vmPlaying = false; onPlayerPlayState(false); } });
         vp.on("playbackratechange", (d) => { vmRate = d.playbackRate || 1; onRateChanged(vmRate); });
         vp.on("seeked", (d) => { vmTime = d.seconds || 0; onSeeked(vmTime); });
+
+        // Periodic sync fallback for Vimeo SDK state (ensures duration, playhead & pause state stay exact)
+        const vmPoll = setInterval(() => {
+          vp.getPaused().then((isPaused) => {
+            const nowPlaying = !isPaused;
+            if (nowPlaying !== vmPlaying) {
+              vmPlaying = nowPlaying;
+              onPlayerPlayState(nowPlaying);
+            }
+          }).catch(() => {});
+          vp.getCurrentTime().then((t) => { if (typeof t === "number") vmTime = t; }).catch(() => {});
+          if (!vmDur) vp.getDuration().then(setVimeoDuration).catch(() => {});
+        }, 1000);
+
         activePlayer = {
           provider: "vimeo",
           play: () => vp.play().catch(() => {}),
-          pause: () => vp.pause().catch(() => {}),
-          seekTo: (s) => vp.setCurrentTime(s).catch(() => {}),
+          pause: () => { vmPlaying = false; vp.pause().catch(() => {}); },
+          seekTo: (s) => { vmTime = s; vp.setCurrentTime(s).catch(() => {}); },
           getTime: () => vmTime,
           getDuration: () => vmDur,
           getRate: () => vmRate,
           isPlaying: () => vmPlaying,
-          destroy: () => vp.destroy().catch(() => {}),
+          destroy: () => { clearInterval(vmPoll); vp.destroy().catch(() => {}); },
         };
       }
       updateRecordBanner();
