@@ -128,7 +128,7 @@
     /* 3-Checkpoint Calibration Popup Modal */
     .calib-backdrop { position: fixed; inset: 0; background: rgba(2,6,23,.82); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 9999; padding: 16px; }
     .calib-backdrop.open { display: flex; }
-    .calib-modal { width: 100%; max-width: 540px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+    .calib-modal { width: 100%; max-width: 540px; max-height: 92vh; overflow-y: auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
     .calib-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 12px; }
     .calib-step { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; font-weight: 600; color: var(--sub); text-align: center; }
     .calib-step.active { border-color: #3b82f6; background: rgba(59,130,246,.16); color: #93c5fd; }

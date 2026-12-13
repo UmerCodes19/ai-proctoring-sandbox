@@ -222,6 +222,35 @@ class ProctoringPipelineAdapter:
             _, faces = self.yunet.detect(image_bgr)
             if faces is None or len(faces) == 0:
                 return None, "NO_FACE", 0
+
+            # Filter phantom/overlapping YuNet detections (e.g., headphone earcups or steep side-profiles)
+            # while still strictly catching 2+ distinct real people in frame.
+            if len(faces) > 1:
+                ordered = sorted(faces, key=lambda f: float(f[-1]), reverse=True)
+                primary = ordered[0]
+                p_area = max(1.0, float(primary[2]) * float(primary[3]))
+                distinct = [primary]
+                for cand in ordered[1:]:
+                    conf = float(cand[-1])
+                    c_area = max(1.0, float(cand[2]) * float(cand[3]))
+                    if conf < 0.72 or c_area < 0.15 * p_area:
+                        continue
+                    # Check IoU against already accepted faces
+                    overlap = False
+                    for kept in distinct:
+                        ix1 = max(float(kept[0]), float(cand[0]))
+                        iy1 = max(float(kept[1]), float(cand[1]))
+                        ix2 = min(float(kept[0] + kept[2]), float(cand[0] + cand[2]))
+                        iy2 = min(float(kept[1] + kept[3]), float(cand[1] + cand[3]))
+                        inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+                        union = (float(kept[2]) * float(kept[3])) + c_area - inter
+                        if union > 0 and (inter / union) >= 0.25:
+                            overlap = True
+                            break
+                    if not overlap:
+                        distinct.append(cand)
+                faces = distinct
+
             if len(faces) > 1:
                 return None, "MULTIPLE_FACES", int(len(faces))
 
@@ -991,6 +1020,17 @@ class ProctoringPipelineAdapter:
             }
 
         if target_pose == "side_1":
+            if abs(delta) > 48.0:
+                return {
+                    "matched": False,
+                    "face_count": face_count,
+                    "quality_ok": True,
+                    "yaw_deg": yaw_deg,
+                    "pitch_deg": pitch_deg,
+                    "side_sign": None,
+                    "issues": ["TURNED_TOO_FAR"],
+                    "instruction": f"Turned too far (Δ {delta:+.1f}°) — turn slightly back toward camera (13°–45°).",
+                }
             if abs(delta) >= 13.0:
                 sign = 1 if delta > 0 else -1
                 return {
@@ -1011,12 +1051,23 @@ class ProctoringPipelineAdapter:
                 "pitch_deg": pitch_deg,
                 "side_sign": None,
                 "issues": ["TURN_FURTHER"],
-                "instruction": f"Tilt/turn head further LEFT (current Δ {delta:+.1f}°, need ≥ 13°).",
+                "instruction": f"Slightly turn head LEFT (current Δ {delta:+.1f}°, need 13°–45°).",
             }
 
         # target_pose == "side_2": must turn to the OPPOSITE side of first_side_sign
         expected_sign = -int(first_side_sign) if first_side_sign in (-1, 1) else 1
         progress = delta * expected_sign
+        if progress > 48.0:
+            return {
+                "matched": False,
+                "face_count": face_count,
+                "quality_ok": True,
+                "yaw_deg": yaw_deg,
+                "pitch_deg": pitch_deg,
+                "side_sign": None,
+                "issues": ["TURNED_TOO_FAR"],
+                "instruction": f"Turned too far (Δ {progress:+.1f}°) — turn slightly back toward camera (13°–45°).",
+            }
         if progress >= 13.0:
             return {
                 "matched": True,
@@ -1036,5 +1087,5 @@ class ProctoringPipelineAdapter:
             "pitch_deg": pitch_deg,
             "side_sign": None,
             "issues": ["TURN_OPPOSITE"],
-            "instruction": f"Now turn head to the OPPOSITE side (progress {progress:+.1f}°, need ≥ 13°).",
+            "instruction": f"Now slightly turn head to the OPPOSITE side (progress {progress:+.1f}°, need 13°–45°).",
         }
