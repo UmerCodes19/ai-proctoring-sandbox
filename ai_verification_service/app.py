@@ -206,6 +206,12 @@ class WatchResetRequest(BaseModel):
     video_id: str = Field(..., min_length=1, max_length=128)
 
 
+class CalibrateDecisionRequest(BaseModel):
+    stratum: str = Field(..., pattern="^(CLEAN_HIGH|MODERATE_QUALITY|LOW_LIGHT_OR_BLUR)$")
+    liveness_scores: Optional[list[float]] = None
+    identity_distances: Optional[list[float]] = None
+
+
 class VerifyResponse(BaseModel):
     status: str
     verified: bool
@@ -224,6 +230,7 @@ class VerifyResponse(BaseModel):
     quality_metrics: Optional[dict] = None
     temporal_signals: Optional[dict] = None
     burst_motion: Optional[dict] = None
+    decision_meta: Optional[dict] = None
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -378,7 +385,21 @@ def verify_burst(payload: VerifyBurstRequest):
 def reset_session_memory(payload: SessionResetRequest):
     pipeline = get_pipeline()
     pipeline.session_memory.reset(payload.session_id)
+    pipeline.decision_brain.reset_session(payload.session_id)
     return {"ok": True, "session_id": payload.session_id}
+
+
+@app.post(
+    "/api/v1/decision/calibrate",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def calibrate_decision_brain(payload: CalibrateDecisionRequest):
+    pipeline = get_pipeline()
+    return pipeline.decision_brain.calibrate_stratum(
+        stratum=payload.stratum,
+        liveness_scores=payload.liveness_scores,
+        identity_distances=payload.identity_distances,
+    )
 
 
 @app.post(

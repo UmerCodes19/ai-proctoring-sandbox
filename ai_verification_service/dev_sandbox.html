@@ -215,7 +215,10 @@
           <div class="metric"><div class="lbl">Both-Eyes &amp; Quality</div><div class="val" id="mQual">—</div></div>
           <div class="metric"><div class="lbl">Burst 3D Motion / Challenge</div><div class="val" id="mBurst">—</div></div>
           <div class="metric"><div class="lbl">Replay / Scene / Cam Risk</div><div class="val" id="mTemporal">—</div></div>
+          <div class="metric"><div class="lbl">Fair AI Brain (Conformal)</div><div class="val" id="mFairBrain">—</div></div>
+          <div class="metric"><div class="lbl">Causal Root Cause</div><div class="val" id="mCausal">—</div></div>
         </div>
+        <div id="fairGuidanceBanner" class="banner"></div>
 
         <div class="log" id="devLog">
           <div style="color:var(--sub);">Click "0. Run 3s Readiness Check" then "1. Enroll Face". Try scrubbing forward, switching tabs, opening a 2nd tab, or playing at 2x speed to see exact stop reasons!</div>
@@ -915,15 +918,47 @@
         camRiskBadge.className = `badge ${ts.camera_risk_level === "LOW" ? "ok" : ts.camera_risk_level === "ELEVATED" ? "warn" : "err"}`;
       }
 
-      statusBadge.textContent = res.status;
-      statusBadge.className = `badge ${res.verified ? "ok" : "err"}`;
-      logEvent(res.status, res.verified, res.reason);
+      if (res.decision_meta) {
+        const dm = res.decision_meta;
+        const strikeTxt = dm.is_punitive ? "STRIKE" : "0 strikes";
+        const credTxt = dm.grant_watch_credit ? "Credit ON" : "Credit PAUSED";
+        document.getElementById("mFairBrain").textContent =
+          `${dm.final_verdict} (${strikeTxt} · ${credTxt}) · α=${dm.adaptive_alpha}`;
+        document.getElementById("mCausal").textContent =
+          `${dm.causal_root_cause}${dm.confounder_explained_ratio > 0 ? ` (${Math.round(dm.confounder_explained_ratio * 100)}%)` : ""} · ${dm.stratum}`;
 
-      if (res.verified) {
-        stopReasons.aiBlocked = null;
+        const gEl = document.getElementById("fairGuidanceBanner");
+        if (dm.final_verdict === "UNVERIFIED_DEGRADED" || dm.final_verdict === "ABSTAIN_UNCERTAIN") {
+          gEl.className = "banner warn";
+          gEl.textContent = `Fair AI Brain (${dm.final_verdict} — Non-Punitive): ${dm.guidance_message}`;
+        } else if (dm.final_verdict === "VERIFIED") {
+          gEl.className = "banner info";
+          gEl.textContent = `Fair AI Brain: ${dm.guidance_message} | Set=${JSON.stringify(dm.conformal_set)}`;
+        } else {
+          gEl.className = "banner warn";
+          gEl.textContent = `Fair AI Brain (${dm.final_verdict}): ${dm.guidance_message}`;
+        }
+
+        statusBadge.textContent = dm.final_verdict;
+        statusBadge.className = `badge ${dm.final_verdict === "VERIFIED" ? "ok" : dm.is_punitive ? "err" : "warn"}`;
+        logEvent(dm.final_verdict, dm.grant_watch_credit, dm.guidance_message);
+
+        if (dm.grant_watch_credit) {
+          stopReasons.aiBlocked = null;
+        } else {
+          stopReasons.aiBlocked = dm.final_verdict;
+          addAuditRow("FAIR_AI", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `${dm.final_verdict} (${strikeTxt}): ${dm.guidance_message}`);
+        }
       } else {
-        stopReasons.aiBlocked = res.status;
-        addAuditRow("AI_CHECK", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `AI check failed: ${res.status} (${res.reason})`);
+        statusBadge.textContent = res.status;
+        statusBadge.className = `badge ${res.verified ? "ok" : "err"}`;
+        logEvent(res.status, res.verified, res.reason);
+        if (res.verified) {
+          stopReasons.aiBlocked = null;
+        } else {
+          stopReasons.aiBlocked = res.status;
+          addAuditRow("AI_CHECK", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `AI check failed: ${res.status} (${res.reason})`);
+        }
       }
       updateRecordBanner();
       activeTrackMeta.track_reconnected = false;

@@ -30,6 +30,7 @@ from typing import Optional
 
 from .burst_motion import evaluate_burst_motion
 from .camera_quality import compute_frame_diff_score, compute_quality_metrics
+from .decision_brain import ConformalCausalBrain
 from .pose_gaze import HeadPose3D, estimate_head_pose_3d, evaluate_both_eyes_gaze
 from .session_memory import SessionMemoryStore
 
@@ -152,6 +153,7 @@ class PipelineResult:
     quality_metrics: Optional[dict] = None
     temporal_signals: Optional[dict] = None
     burst_motion: Optional[dict] = None
+    decision_meta: Optional[dict] = None
 
 
 class ProctoringPipelineAdapter:
@@ -165,9 +167,11 @@ class ProctoringPipelineAdapter:
         liveness_threshold: float = 0.50,
         identity_threshold: float = SFACE_COSINE_THRESHOLD,
     ) -> None:
+        self.liveness_threshold = liveness_threshold
         self.identity_threshold = identity_threshold
         self._inference_lock = threading.Lock()
         self.session_memory = SessionMemoryStore(ttl_seconds=3600)
+        self.decision_brain = ConformalCausalBrain(target_alpha=0.05)
         self.crop_face_for_liveness = (
             os.environ.get("PROCTORING_LIVENESS_CROP_FACE", "false").lower() == "true"
         )
@@ -413,74 +417,45 @@ class ProctoringPipelineAdapter:
             )
             temporal_dict = asdict(temporal)
 
-        # Final Verdict (all telemetry populated above)
+        # Final Verdict (all telemetry populated above) + Phase 4 Conformal-Causal Decision Brain
         if check_liveness and is_live is False:
-            return PipelineResult(
-                status="SPOOF_DETECTED",
-                verified=False,
-                face_count=face_count,
-                bbox=norm_bbox,
-                is_live=False,
-                liveness_score=liveness_score,
-                blink_score=blink_score,
-                identity_matched=identity_matched,
-                similarity_score=similarity_score,
-                head_pose_warning=head_pose_warning,
-                eye_gaze_warning=eye_gaze_warning,
-                pose_3d=pose_3d_dict,
-                gaze_scores=gaze_scores_dict,
-                quality_metrics=quality_dict,
-                temporal_signals=temporal_dict,
-                reason=f"Presentation attack / spoof detected (CNN score={liveness_score:.4f}).",
-            )
+            raw_status = "SPOOF_DETECTED"
+            raw_verified = False
+            raw_reason = f"Presentation attack / spoof detected (CNN score={liveness_score:.4f})."
+        elif check_identity and reference_embedding is not None and identity_matched is False:
+            raw_status = "IDENTITY_MISMATCH"
+            raw_verified = False
+            raw_reason = f"Face identity mismatch (similarity={similarity_score:.4f})."
+        elif strict_gaze_pose and (head_pose_warning or eye_gaze_warning):
+            raw_status = "LOOKING_AWAY"
+            raw_verified = False
+            raw_reason = head_pose_warning or eye_gaze_warning or "Looking away"
+        else:
+            raw_status = "VERIFIED"
+            raw_verified = True
+            raw_reason = "Verification passed."
 
-        if check_identity and reference_embedding is not None and identity_matched is False:
-            return PipelineResult(
-                status="IDENTITY_MISMATCH",
-                verified=False,
-                face_count=face_count,
-                bbox=norm_bbox,
-                is_live=is_live,
+        decision_meta_dict = asdict(
+            self.decision_brain.evaluate(
+                session_id=session_id,
+                raw_status=raw_status,
                 liveness_score=liveness_score,
-                blink_score=blink_score,
-                identity_matched=False,
                 similarity_score=similarity_score,
-                head_pose_warning=head_pose_warning,
-                eye_gaze_warning=eye_gaze_warning,
-                pose_3d=pose_3d_dict,
-                gaze_scores=gaze_scores_dict,
                 quality_metrics=quality_dict,
-                temporal_signals=temporal_dict,
-                reason=f"Face identity mismatch (similarity={similarity_score:.4f}).",
+                liveness_threshold=self.liveness_threshold,
+                identity_threshold=self.identity_threshold,
             )
-
-        if strict_gaze_pose and (head_pose_warning or eye_gaze_warning):
-            return PipelineResult(
-                status="LOOKING_AWAY",
-                verified=False,
-                face_count=face_count,
-                bbox=norm_bbox,
-                is_live=is_live,
-                liveness_score=liveness_score,
-                blink_score=blink_score,
-                identity_matched=identity_matched,
-                similarity_score=similarity_score,
-                head_pose_warning=head_pose_warning,
-                eye_gaze_warning=eye_gaze_warning,
-                pose_3d=pose_3d_dict,
-                gaze_scores=gaze_scores_dict,
-                quality_metrics=quality_dict,
-                temporal_signals=temporal_dict,
-                reason=head_pose_warning or eye_gaze_warning or "Looking away",
-            )
+        )
 
         logger.info(
-            "verify_frame status=VERIFIED elapsed_ms=%.1f",
+            "verify_frame raw=%s fair=%s elapsed_ms=%.1f",
+            raw_status,
+            decision_meta_dict["final_verdict"],
             (time.perf_counter() - t0) * 1000.0,
         )
         return PipelineResult(
-            status="VERIFIED",
-            verified=True,
+            status=raw_status,
+            verified=raw_verified,
             face_count=face_count,
             bbox=norm_bbox,
             is_live=is_live,
@@ -494,7 +469,8 @@ class ProctoringPipelineAdapter:
             gaze_scores=gaze_scores_dict,
             quality_metrics=quality_dict,
             temporal_signals=temporal_dict,
-            reason="Verification passed.",
+            decision_meta=decision_meta_dict,
+            reason=raw_reason,
         )
 
     def check_readiness(

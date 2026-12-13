@@ -130,12 +130,15 @@ class TestAIServiceHardening(unittest.TestCase):
 
     def test_adapter_fails_closed_on_yunet_miss_and_ignores_client_motion_detected(self):
         from ai_verification_service.adapters import ProctoringPipelineAdapter
+        from ai_verification_service.decision_brain import ConformalCausalBrain
 
         adapter = ProctoringPipelineAdapter.__new__(ProctoringPipelineAdapter)
+        adapter.liveness_threshold = 0.50
         adapter.identity_threshold = 0.363
         adapter._inference_lock = threading.Lock()
         adapter.crop_face_for_liveness = False
         adapter.face_landmarker = None
+        adapter.decision_brain = ConformalCausalBrain(target_alpha=0.05)
 
         bb = SimpleNamespace(origin_x=50, origin_y=40, width=100, height=100)
         adapter.face_detector = MagicMock()
