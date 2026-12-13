@@ -844,3 +844,152 @@ class ProctoringPipelineAdapter:
                 f"3D parallax {parallax_delta:.3f}, consistency {int((min_sim or 1.0) * 100)}%)."
             ),
         }
+
+    def check_enrollment_step(
+        self,
+        image_bgr: np.ndarray,
+        target_pose: str,
+        front_yaw_deg: float = 0.0,
+        first_side_sign: Optional[int] = None,
+    ) -> dict:
+        """
+        Real-time pose & clarity gate for interactive 3-angle enrollment calibration.
+        target_pose:
+          - "front":    require centered head (|yaw| <= 10 deg, |pitch| <= 16 deg)
+          - "side_1":   require head turned >= 11 deg from front_yaw_deg (either sign)
+          - "side_2":   require head turned >= 11 deg in the OPPOSITE direction of first_side_sign
+        """
+        h, w = image_bgr.shape[:2]
+        rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+        mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+        with self._inference_lock:
+            fd_res = self.face_detector.detect(mp_img)
+        face_count = len(fd_res.detections)
+        if face_count == 0:
+            return {
+                "matched": False,
+                "yaw_deg": None,
+                "pitch_deg": None,
+                "side_sign": None,
+                "issues": ["NO_FACE"],
+                "instruction": "No face detected — position your face in the frame.",
+            }
+        if face_count > 1:
+            return {
+                "matched": False,
+                "yaw_deg": None,
+                "pitch_deg": None,
+                "side_sign": None,
+                "issues": ["MULTIPLE_FACES"],
+                "instruction": "Multiple faces detected — only one person allowed.",
+            }
+
+        bb = fd_res.detections[0].bounding_box
+        norm_bbox = [
+            round(max(0.0, bb.origin_x / max(1, w)), 4),
+            round(max(0.0, bb.origin_y / max(1, h)), 4),
+            round(min(1.0, bb.width / max(1, w)), 4),
+            round(min(1.0, bb.height / max(1, h)), 4),
+        ]
+        q = compute_quality_metrics(image_bgr, norm_bbox)
+        issues: list[str] = []
+        if q.laplacian_blur < 25.0:
+            issues.append("BLURRY_CAMERA")
+        if q.face_luma_mean < 40.0:
+            issues.append("LOW_LIGHTING")
+        if q.face_luma_mean > 235.0:
+            issues.append("OVEREXPOSED")
+        if q.face_area_ratio < 0.04:
+            issues.append("FACE_TOO_SMALL")
+
+        yaw_deg: Optional[float] = None
+        pitch_deg: Optional[float] = None
+        if self.face_landmarker is not None:
+            with self._inference_lock:
+                lm_res = self.face_landmarker.detect(mp_img)
+            if lm_res.face_landmarks:
+                p3d = estimate_head_pose_3d(lm_res.face_landmarks[0], w, h)
+                yaw_deg = round(p3d.yaw_deg, 1)
+                pitch_deg = round(p3d.pitch_deg, 1)
+            else:
+                issues.append("LANDMARKS_UNAVAILABLE")
+
+        if issues or yaw_deg is None or pitch_deg is None:
+            msg_map = {
+                "BLURRY_CAMERA": "Camera is blurry — hold still or clean lens.",
+                "LOW_LIGHTING": "Lighting too dim — face a light source.",
+                "OVEREXPOSED": "Too bright / overexposed — reduce glare.",
+                "FACE_TOO_SMALL": "Move closer to the camera.",
+                "LANDMARKS_UNAVAILABLE": "Face landmarks not clear — look toward camera.",
+            }
+            hint = msg_map.get(issues[0], f"Adjust camera ({', '.join(issues)}).") if issues else "Keep face visible."
+            return {
+                "matched": False,
+                "yaw_deg": yaw_deg,
+                "pitch_deg": pitch_deg,
+                "side_sign": None,
+                "issues": issues,
+                "instruction": hint,
+            }
+
+        delta = yaw_deg - front_yaw_deg
+        if target_pose == "front":
+            if abs(yaw_deg) <= 10.0 and abs(pitch_deg) <= 16.0:
+                return {
+                    "matched": True,
+                    "yaw_deg": yaw_deg,
+                    "pitch_deg": pitch_deg,
+                    "side_sign": 0,
+                    "issues": [],
+                    "instruction": f"Front pose locked (Yaw {yaw_deg}°).",
+                }
+            return {
+                "matched": False,
+                "yaw_deg": yaw_deg,
+                "pitch_deg": pitch_deg,
+                "side_sign": None,
+                "issues": ["POSE_NOT_CENTERED"],
+                "instruction": f"Look STRAIGHT at camera (current Yaw {yaw_deg}°, Pitch {pitch_deg}°).",
+            }
+
+        if target_pose == "side_1":
+            if abs(delta) >= 11.0:
+                sign = 1 if delta > 0 else -1
+                return {
+                    "matched": True,
+                    "yaw_deg": yaw_deg,
+                    "pitch_deg": pitch_deg,
+                    "side_sign": sign,
+                    "issues": [],
+                    "instruction": f"Side 1 locked (Yaw {yaw_deg}°).",
+                }
+            return {
+                "matched": False,
+                "yaw_deg": yaw_deg,
+                "pitch_deg": pitch_deg,
+                "side_sign": None,
+                "issues": ["TURN_FURTHER"],
+                "instruction": f"Turn head further LEFT (current Δ {delta:+.1f}°, need ≥ 11°).",
+            }
+
+        # target_pose == "side_2": must turn to the OPPOSITE side of first_side_sign
+        expected_sign = -int(first_side_sign) if first_side_sign in (-1, 1) else 1
+        progress = delta * expected_sign
+        if progress >= 11.0:
+            return {
+                "matched": True,
+                "yaw_deg": yaw_deg,
+                "pitch_deg": pitch_deg,
+                "side_sign": expected_sign,
+                "issues": [],
+                "instruction": f"Side 2 locked (Yaw {yaw_deg}°).",
+            }
+        return {
+            "matched": False,
+            "yaw_deg": yaw_deg,
+            "pitch_deg": pitch_deg,
+            "side_sign": None,
+            "issues": ["TURN_OPPOSITE"],
+            "instruction": f"Now turn head to the OPPOSITE side (progress {progress:+.1f}°, need ≥ 11°).",
+        }

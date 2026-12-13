@@ -133,6 +133,13 @@ class EnrollCalibratedRequest(BaseModel):
     pose_labels: Optional[list[str]] = None
 
 
+class EnrollStepCheckRequest(BaseModel):
+    image_base64: str = Field(..., min_length=1, max_length=MAX_IMAGE_BASE64_LEN)
+    target_pose: str = Field(..., pattern="^(front|side_1|side_2)$")
+    front_yaw_deg: float = 0.0
+    first_side_sign: Optional[int] = None
+
+
 class VerifyRequest(BaseModel):
     image_base64: str = Field(..., min_length=1, max_length=MAX_IMAGE_BASE64_LEN)
     reference_embedding: Optional[list[float]] = None
@@ -293,6 +300,23 @@ def extract_embedding(payload: ExtractEmbeddingRequest):
     if err:
         return ExtractEmbeddingResponse(ok=False, embedding=None, error=err)
     return ExtractEmbeddingResponse(ok=True, embedding=emb, error="")
+
+
+@app.post(
+    "/api/v1/enroll-step-check",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def enroll_step_check(payload: EnrollStepCheckRequest):
+    img = decode_image_base64(payload.image_base64)
+    if img is None:
+        raise HTTPException(status_code=400, detail="Invalid or unreadable image.")
+    pipeline = get_pipeline()
+    return pipeline.check_enrollment_step(
+        image_bgr=img,
+        target_pose=payload.target_pose,
+        front_yaw_deg=payload.front_yaw_deg,
+        first_side_sign=payload.first_side_sign,
+    )
 
 
 @app.post(

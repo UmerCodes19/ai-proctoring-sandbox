@@ -344,6 +344,37 @@ class TestPhase2Modules(unittest.TestCase):
                 self.assertEqual(len(ok_res["embedding"]), 128)
                 self.assertGreaterEqual(ok_res["yaw_span_deg"], 14.0)
 
+        # 4. Interactive step-check gates each angle until real pose matches
+        adapter.face_landmarker.detect.side_effect = None
+        adapter.face_landmarker.detect.return_value = SimpleNamespace(face_landmarks=[flat_lm])
+        with patch(
+            "ai_verification_service.adapters.estimate_head_pose_3d",
+            return_value=HeadPose3D(yaw_deg=1.5, pitch_deg=0.0, roll_deg=0.0),
+        ):
+            s_front = adapter.check_enrollment_step(frames[0], target_pose="front")
+            self.assertTrue(s_front["matched"])
+            # Same straight head MUST NOT pass side_1
+            s_side1_fail = adapter.check_enrollment_step(frames[0], target_pose="side_1", front_yaw_deg=1.5)
+            self.assertFalse(s_side1_fail["matched"])
+
+        with patch(
+            "ai_verification_service.adapters.estimate_head_pose_3d",
+            return_value=HeadPose3D(yaw_deg=-15.0, pitch_deg=0.0, roll_deg=0.0),
+        ):
+            s_side1_ok = adapter.check_enrollment_step(frames[1], target_pose="side_1", front_yaw_deg=1.5)
+            self.assertTrue(s_side1_ok["matched"])
+            self.assertEqual(s_side1_ok["side_sign"], -1)
+            # Turning same direction MUST NOT pass side_2
+            s_side2_fail = adapter.check_enrollment_step(frames[1], target_pose="side_2", front_yaw_deg=1.5, first_side_sign=-1)
+            self.assertFalse(s_side2_fail["matched"])
+
+        with patch(
+            "ai_verification_service.adapters.estimate_head_pose_3d",
+            return_value=HeadPose3D(yaw_deg=16.0, pitch_deg=0.0, roll_deg=0.0),
+        ):
+            s_side2_ok = adapter.check_enrollment_step(frames[2], target_pose="side_2", front_yaw_deg=1.5, first_side_sign=-1)
+            self.assertTrue(s_side2_ok["matched"])
+
 
 if __name__ == "__main__":
     unittest.main()
