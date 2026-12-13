@@ -273,6 +273,77 @@ class TestPhase2Modules(unittest.TestCase):
                 self.assertEqual(res_bad.status, "SPOOF_DETECTED")
                 self.assertFalse(res_bad.verified)
 
+    def test_pre_enrollment_blocks_verified_and_calibrated_enrollment_checks_3d_angles(self):
+        import threading
+        from ai_verification_service.adapters import ProctoringPipelineAdapter
+        from ai_verification_service.decision_brain import ConformalCausalBrain
+        from ai_verification_service.pose_gaze import HeadPose3D
+
+        adapter = ProctoringPipelineAdapter.__new__(ProctoringPipelineAdapter)
+        adapter._inference_lock = threading.Lock()
+        adapter.liveness_threshold = 0.50
+        adapter.identity_threshold = 0.363
+        adapter.crop_face_for_liveness = True
+        adapter.decision_brain = ConformalCausalBrain()
+        adapter.face_landmarker = MagicMock()
+
+        bb = SimpleNamespace(origin_x=40, origin_y=30, width=100, height=100)
+        adapter.face_detector = MagicMock()
+        adapter.face_detector.detect.return_value = SimpleNamespace(
+            detections=[SimpleNamespace(bounding_box=bb)]
+        )
+        adapter.liveness_detector = MagicMock()
+        adapter.liveness_detector.predict.return_value = SimpleNamespace(score=0.05, is_live=True)
+
+        # 1. Pre-enrollment: check_identity=True with reference_embedding=None -> ENROLLMENT_REQUIRED (never VERIFIED)
+        adapter.face_landmarker.detect.return_value = SimpleNamespace(face_landmarks=[], face_blendshapes=[])
+        res_pre = adapter.verify_frame(
+            _make_textured_frame(seed=40),
+            reference_embedding=None,
+            check_liveness=True,
+            check_identity=True,
+            check_gaze_pose=False,
+        )
+        self.assertEqual(res_pre.status, "ENROLLMENT_REQUIRED")
+        self.assertFalse(res_pre.verified)
+        self.assertFalse(res_pre.decision_meta["grant_watch_credit"])
+
+        # 2. Calibrated enrollment rejects flat/non-rotating photo
+        frames = [_make_textured_frame(seed=50 + i) for i in range(3)]
+        flat_lm = {1: SimpleNamespace(x=0.50, y=0.50), 234: SimpleNamespace(x=0.25, y=0.50), 454: SimpleNamespace(x=0.75, y=0.50)}
+        adapter.face_landmarker.detect.return_value = SimpleNamespace(face_landmarks=[flat_lm])
+        emb_same = [1.0] + [0.0] * 127
+        with patch.object(adapter, "_extract_embedding_with_count", return_value=(emb_same, "", 1)):
+            with patch(
+                "ai_verification_service.adapters.estimate_head_pose_3d",
+                return_value=HeadPose3D(yaw_deg=1.0, pitch_deg=0.0, roll_deg=0.0),
+            ):
+                rej = adapter.enroll_calibrated(frames, pose_labels=["front", "left", "right"])
+                self.assertFalse(rej["ok"])
+                self.assertIn("INSUFFICIENT_HEAD_ROTATION", rej["issues"])
+                self.assertIn("FLAT_2D_PHOTO_SUSPECT", rej["issues"])
+
+        # 3. Calibrated enrollment accepts clear 3-angle live turn and returns normalized 128-d centroid
+        lms_3 = [
+            {1: SimpleNamespace(x=0.50, y=0.50), 234: SimpleNamespace(x=0.25, y=0.50), 454: SimpleNamespace(x=0.75, y=0.50)},
+            {1: SimpleNamespace(x=0.40, y=0.50), 234: SimpleNamespace(x=0.25, y=0.50), 454: SimpleNamespace(x=0.75, y=0.50)},
+            {1: SimpleNamespace(x=0.60, y=0.50), 234: SimpleNamespace(x=0.25, y=0.50), 454: SimpleNamespace(x=0.75, y=0.50)},
+        ]
+        poses_3 = [
+            HeadPose3D(yaw_deg=0.0, pitch_deg=0.0, roll_deg=0.0),
+            HeadPose3D(yaw_deg=-16.0, pitch_deg=0.0, roll_deg=0.0),
+            HeadPose3D(yaw_deg=16.0, pitch_deg=0.0, roll_deg=0.0),
+        ]
+        adapter.face_landmarker.detect.side_effect = [
+            SimpleNamespace(face_landmarks=[lm]) for lm in lms_3
+        ]
+        with patch.object(adapter, "_extract_embedding_with_count", return_value=(emb_same, "", 1)):
+            with patch("ai_verification_service.adapters.estimate_head_pose_3d", side_effect=poses_3):
+                ok_res = adapter.enroll_calibrated(frames, pose_labels=["front", "left", "right"])
+                self.assertTrue(ok_res["ok"], ok_res)
+                self.assertEqual(len(ok_res["embedding"]), 128)
+                self.assertGreaterEqual(ok_res["yaw_span_deg"], 14.0)
+
 
 if __name__ == "__main__":
     unittest.main()

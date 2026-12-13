@@ -211,10 +211,12 @@
         </div>
 
         <div class="row" style="margin-top:8px;">
-          <button type="button" id="enrollBtn">1. Enroll Face</button>
+          <button type="button" id="enrollBtn">1. Calibrate &amp; Enroll (3 Angles)</button>
           <button type="button" id="checkBtn" class="sec">Check Now</button>
           <button type="button" id="burstBtn" class="sec">5-Frame Burst</button>
         </div>
+
+        <div id="enrollGuideBanner" class="banner" style="margin-top:8px;"></div>
 
         <div class="cam-wrap">
           <video id="camVideo" class="cam" autoplay muted playsinline></video>
@@ -229,10 +231,14 @@
         </div>
 
         <div class="ref-strip">
-          <img id="refPhotoImg" alt="Not enrolled" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+          <div style="display:flex;gap:4px;">
+            <img id="refPhotoImg" alt="Front" title="Front" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+            <img id="refPhotoLeft" alt="Left" title="Left" style="display:none;width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--border);" />
+            <img id="refPhotoRight" alt="Right" title="Right" style="display:none;width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--border);" />
+          </div>
           <div style="flex:1;">
-            <div style="font-size:12px;font-weight:600;">Enrolled Reference</div>
-            <div id="refStatusText" class="sub-txt">Not enrolled — click "1. Enroll Face" to enable 1:1 identity matching</div>
+            <div style="font-size:12px;font-weight:600;">Calibrated 3-Angle Reference</div>
+            <div id="refStatusText" class="sub-txt">Not enrolled — complete 3-angle calibration (Front, Left, Right) before verification</div>
           </div>
         </div>
       </div>
@@ -788,6 +794,10 @@
       } else {
         consecutiveSpoofCount = 0;
       }
+      if (!refEmbedding || res.status === "ENROLLMENT_REQUIRED") {
+        list.push({ code: "ENROLLMENT_REQUIRED", label: "ENROLLMENT REQUIRED (CALIBRATE FIRST)", color: "#f59e0b" });
+        return list;
+      }
       if (res.identity_matched === false || res.status === "IDENTITY_MISMATCH") {
         list.push({ code: "IDENTITY_MISMATCH", label: "IDENTITY MISMATCH", color: "#ef4444" });
       }
@@ -1001,13 +1011,14 @@
       }
 
       if (anomalies.length > 0) {
+        const isEnrollReq = anomalies[0].code === "ENROLLMENT_REQUIRED";
         const summary = anomalies.map((a) => a.label).join(" + ");
-        statusBadge.textContent = anomalies[0].label;
-        statusBadge.className = "badge err";
+        statusBadge.textContent = isEnrollReq ? "Enrollment Required" : anomalies[0].label;
+        statusBadge.className = isEnrollReq ? "badge warn" : "badge err";
         stopReasons.aiBlocked = summary;
         logEvent(anomalies[0].code, false, summary);
 
-        if (document.getElementById("pauseAnomalyToggle").checked && playerIsPlaying) {
+        if (!isEnrollReq && document.getElementById("pauseAnomalyToggle").checked && playerIsPlaying) {
           addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "STOPPED", summary);
           showPauseOverlay(`Video Paused — ${anomalies[0].label}`, res.reason || summary);
         }
@@ -1023,28 +1034,83 @@
       refreshAuditTree();
     }
 
+    let calibrating = false;
     async function enrollFace() {
-      const b64 = captureCamB64();
-      if (!b64) return alert("Camera not ready yet");
-      const r = await fetch("/api/v1/extract-embedding", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image_base64: b64 }),
-      });
-      const data = await r.json();
-      if (data.ok) {
-        refEmbedding = data.embedding;
-        document.getElementById("refPhotoImg").src = b64;
-        document.getElementById("refStatusText").textContent = "Enrolled (128-d face ID active)";
-        statusBadge.textContent = "Enrolled";
-        statusBadge.className = "badge ok";
-        logEvent("ENROLLED", true, "128-d SFace reference stored");
-      } else {
-        logEvent(data.error || "ENROLL_FAILED", false, "Ensure 1 clear face is visible");
+      if (calibrating) return;
+      if (!camVideo.videoWidth) return alert("Camera not ready yet");
+      calibrating = true;
+      const btn = document.getElementById("enrollBtn");
+      const guide = document.getElementById("enrollGuideBanner");
+      btn.disabled = true;
+
+      try {
+        const steps = [
+          { key: "front", prompt: "Step 1/3: Look STRAIGHT at the camera (clear lighting)…" },
+          { key: "left", prompt: "Step 2/3: Turn your head slightly LEFT…" },
+          { key: "right", prompt: "Step 3/3: Turn your head slightly RIGHT…" },
+        ];
+        const captured = [];
+        for (let i = 0; i < steps.length; i++) {
+          for (let sec = 2; sec >= 1; sec--) {
+            guide.className = "banner info";
+            guide.textContent = `${steps[i].prompt} Capturing in ${sec}s`;
+            await sleep(900);
+          }
+          const frame = captureCamB64();
+          if (!frame) throw new Error("Camera frame unavailable during calibration.");
+          captured.push(frame);
+        }
+
+        guide.className = "banner info";
+        guide.textContent = "Validating 3D head rotation, image clarity & identity consistency…";
+
+        const r = await fetch("/api/v1/enroll-calibrated", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            frames_base64: captured,
+            pose_labels: ["front", "left", "right"],
+          }),
+        });
+        const data = await r.json();
+        if (data.ok && data.embedding) {
+          refEmbedding = data.embedding;
+          document.getElementById("refPhotoImg").src = captured[0];
+          const imgL = document.getElementById("refPhotoLeft");
+          const imgR = document.getElementById("refPhotoRight");
+          imgL.src = captured[1]; imgL.style.display = "inline-block";
+          imgR.src = captured[2]; imgR.style.display = "inline-block";
+          const consPct = data.min_consistency_sim != null ? `${Math.round(data.min_consistency_sim * 100)}%` : "100%";
+          document.getElementById("refStatusText").textContent =
+            `Calibrated (3-Angle 128-d · Yaw Δ ${data.yaw_span_deg}° · Consistency ${consPct})`;
+          guide.className = "banner info";
+          guide.textContent = data.reason || "3-angle face calibration succeeded!";
+          statusBadge.textContent = "Calibrated";
+          statusBadge.className = "badge ok";
+          stopReasons.aiBlocked = null;
+          logEvent("CALIBRATED", true, data.reason || "3-angle calibrated enrollment active");
+          updateRecordBanner();
+          await runCheck();
+        } else {
+          refEmbedding = null;
+          guide.className = "banner warn";
+          guide.textContent = `Calibration Rejected: ${data.reason || "Please retry in clear lighting and turn your head left & right."}`;
+          statusBadge.textContent = "Enrollment Required";
+          statusBadge.className = "badge warn";
+          logEvent("CALIBRATION_REJECTED", false, data.reason || (data.issues || []).join(", "));
+        }
+      } catch (e) {
+        guide.className = "banner warn";
+        guide.textContent = `Calibration Error: ${e.message}`;
+        logEvent("CALIBRATION_ERR", false, e.message);
+      } finally {
+        calibrating = false;
+        btn.disabled = false;
       }
     }
 
     async function runCheck() {
-      if (checking) return null;
+      if (checking || calibrating) return null;
       const b64 = captureCamB64();
       if (!b64) return null;
       checking = true;
@@ -1055,7 +1121,7 @@
             image_base64: b64,
             reference_embedding: refEmbedding,
             check_liveness: true,
-            check_identity: Boolean(refEmbedding),
+            check_identity: true,
             check_gaze_pose: true,
             strict_gaze_pose: true,
             liveness_mode: "passive",
@@ -1072,7 +1138,7 @@
     }
 
     async function runBurst(challengeDirection = null) {
-      if (checking) return null;
+      if (checking || calibrating) return null;
       checking = true;
       try {
         challengeBanner.className = "banner info";
@@ -1084,7 +1150,7 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             frames_base64: frames, reference_embedding: refEmbedding,
-            check_liveness: true, check_identity: Boolean(refEmbedding), check_gaze_pose: true,
+            check_liveness: true, check_identity: true, check_gaze_pose: true,
             session_id: sessionId, challenge_direction: challengeDirection, camera_meta: activeTrackMeta,
           }),
         });

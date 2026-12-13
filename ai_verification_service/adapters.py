@@ -430,6 +430,10 @@ class ProctoringPipelineAdapter:
             raw_status = "LOOKING_AWAY"
             raw_verified = False
             raw_reason = head_pose_warning or eye_gaze_warning or "Looking away"
+        elif check_identity and reference_embedding is None:
+            raw_status = "ENROLLMENT_REQUIRED"
+            raw_verified = False
+            raw_reason = "Face enrollment required before identity can be verified."
         else:
             raw_status = "VERIFIED"
             raw_verified = True
@@ -669,3 +673,174 @@ class ProctoringPipelineAdapter:
                     "Live 3D motion verified across burst — watch credit active."
                 )
         return base_res
+
+    def enroll_calibrated(
+        self,
+        frames_bgr: list[np.ndarray],
+        pose_labels: Optional[list[str]] = None,
+    ) -> dict:
+        """
+        Multi-angle anti-spoof enrollment calibration (Front + Left + Right).
+        Validates every angle for:
+          1. Single clear face (sharpness, lighting, framing).
+          2. Real 3D head rotation (yaw span >= 14 deg) + 3D nose-to-cheek parallax (>= 0.022)
+             so a flat printed photo or static screen cannot be enrolled.
+          3. Cross-angle 1:1 SFace embedding consistency (same person across all angles).
+        Returns an L2-normalized multi-angle centroid 128-d embedding on success.
+        """
+        if len(frames_bgr) < 3:
+            return {
+                "ok": False,
+                "embedding": None,
+                "issues": ["INSUFFICIENT_ANGLES"],
+                "angles": [],
+                "reason": "At least 3 angle frames (front, left, right) are required for calibrated enrollment.",
+            }
+
+        from .burst_motion import _nose_cheek_ratio
+
+        labels = pose_labels if (pose_labels and len(pose_labels) == len(frames_bgr)) else [
+            f"angle_{i + 1}" for i in range(len(frames_bgr))
+        ]
+        issues: list[str] = []
+        angles_meta: list[dict] = []
+        embeddings: list[np.ndarray] = []
+        yaws: list[float] = []
+        ratios: list[float] = []
+
+        for idx, img in enumerate(frames_bgr):
+            label = labels[idx]
+            h, w = img.shape[:2]
+            rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+
+            with self._inference_lock:
+                fd_res = self.face_detector.detect(mp_img)
+            face_count = len(fd_res.detections)
+            if face_count == 0:
+                issues.append(f"{label}:NO_FACE")
+                angles_meta.append({"label": label, "ok": False, "issue": "NO_FACE"})
+                continue
+            if face_count > 1:
+                issues.append(f"{label}:MULTIPLE_FACES")
+                angles_meta.append({"label": label, "ok": False, "issue": "MULTIPLE_FACES"})
+                continue
+
+            bb = fd_res.detections[0].bounding_box
+            norm_bbox = [
+                round(max(0.0, bb.origin_x / max(1, w)), 4),
+                round(max(0.0, bb.origin_y / max(1, h)), 4),
+                round(min(1.0, bb.width / max(1, w)), 4),
+                round(min(1.0, bb.height / max(1, h)), 4),
+            ]
+            q = compute_quality_metrics(img, norm_bbox)
+            angle_issues: list[str] = []
+            if q.laplacian_blur < 25.0:
+                angle_issues.append("BLURRY_CAMERA")
+            if q.face_luma_mean < 40.0:
+                angle_issues.append("LOW_LIGHTING")
+            if q.face_luma_mean > 235.0:
+                angle_issues.append("OVEREXPOSED")
+            if q.face_area_ratio < 0.04:
+                angle_issues.append("FACE_TOO_SMALL")
+
+            yaw_deg: Optional[float] = None
+            pitch_deg: Optional[float] = None
+            if self.face_landmarker is not None:
+                with self._inference_lock:
+                    lm_res = self.face_landmarker.detect(mp_img)
+                if lm_res.face_landmarks:
+                    lm0 = lm_res.face_landmarks[0]
+                    p3d = estimate_head_pose_3d(lm0, w, h)
+                    yaw_deg = p3d.yaw_deg
+                    pitch_deg = p3d.pitch_deg
+                    yaws.append(yaw_deg)
+                    ratios.append(_nose_cheek_ratio(lm0))
+                else:
+                    angle_issues.append("LANDMARKS_UNAVAILABLE")
+
+            emb, emb_err, yunet_cnt = self._extract_embedding_with_count(img)
+            if emb_err or emb is None or yunet_cnt != 1:
+                angle_issues.append(emb_err or "EMBEDDING_FAILED")
+            else:
+                embeddings.append(np.asarray(emb, dtype=np.float32))
+
+            if angle_issues:
+                for ai in angle_issues:
+                    issues.append(f"{label}:{ai}")
+            angles_meta.append(
+                {
+                    "label": label,
+                    "ok": len(angle_issues) == 0,
+                    "yaw_deg": round(yaw_deg, 1) if yaw_deg is not None else None,
+                    "pitch_deg": round(pitch_deg, 1) if pitch_deg is not None else None,
+                    "blur": q.laplacian_blur,
+                    "luma": q.face_luma_mean,
+                    "issues": angle_issues,
+                }
+            )
+
+        yaw_span = round(float(max(yaws) - min(yaws)), 2) if len(yaws) >= 2 else 0.0
+        parallax_delta = round(float(max(ratios) - min(ratios)), 4) if len(ratios) >= 2 else 0.0
+
+        # Require genuine 3D head turn + parallax across the 3 angles (blocks flat photos)
+        if len(yaws) >= 3:
+            if yaw_span < 14.0:
+                issues.append("INSUFFICIENT_HEAD_ROTATION")
+            if parallax_delta < 0.022:
+                issues.append("FLAT_2D_PHOTO_SUSPECT")
+
+        # Require all angles to belong to the same person
+        min_sim: Optional[float] = None
+        if len(embeddings) >= 2:
+            sims: list[float] = []
+            for i in range(len(embeddings)):
+                for j in range(i + 1, len(embeddings)):
+                    va = embeddings[i]
+                    vb = embeddings[j]
+                    denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
+                    sim = float(np.dot(va, vb) / denom) if denom > 1e-8 else 0.0
+                    sims.append(sim)
+            min_sim = round(min(sims), 4)
+            if min_sim < 0.30:
+                issues.append("INCONSISTENT_IDENTITY_ACROSS_ANGLES")
+
+        if issues or len(embeddings) < len(frames_bgr):
+            friendly_map = {
+                "INSUFFICIENT_HEAD_ROTATION": "Please turn your head clearly left and right during calibration.",
+                "FLAT_2D_PHOTO_SUSPECT": "3D depth parallax not detected — flat photos or screens cannot be enrolled.",
+                "INCONSISTENT_IDENTITY_ACROSS_ANGLES": "Captured angles do not match the same person.",
+            }
+            primary_reason = next(
+                (friendly_map[k] for k in friendly_map if k in issues),
+                f"Calibration failed ({', '.join(issues[:3])}). Ensure good lighting, clear focus, and only your face in frame.",
+            )
+            return {
+                "ok": False,
+                "embedding": None,
+                "issues": issues,
+                "angles": angles_meta,
+                "yaw_span_deg": yaw_span,
+                "parallax_delta": parallax_delta,
+                "min_consistency_sim": min_sim,
+                "reason": primary_reason,
+            }
+
+        # L2-normalized multi-angle centroid embedding
+        mean_emb = np.mean(np.stack(embeddings, axis=0), axis=0)
+        norm = float(np.linalg.norm(mean_emb))
+        if norm > 1e-8:
+            mean_emb = mean_emb / norm
+        return {
+            "ok": True,
+            "embedding": [float(x) for x in mean_emb.tolist()],
+            "issues": [],
+            "angles": angles_meta,
+            "yaw_span_deg": yaw_span,
+            "parallax_delta": parallax_delta,
+            "min_consistency_sim": min_sim,
+            "reason": (
+                f"3-angle calibration passed (Yaw Δ {yaw_span}°, "
+                f"3D parallax {parallax_delta:.3f}, consistency {int((min_sim or 1.0) * 100)}%)."
+            ),
+        }

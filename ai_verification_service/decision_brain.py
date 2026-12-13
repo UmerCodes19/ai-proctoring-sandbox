@@ -237,9 +237,15 @@ class ConformalCausalBrain:
                 alpha_t,
             )
 
-            # Structural non-anomaly pass-throughs (NO_FACE, MULTIPLE_FACES, TECHNICAL_ERROR)
-            if raw_status in ("NO_FACE", "MULTIPLE_FACES", "TECHNICAL_ERROR"):
+            # Structural non-anomaly pass-throughs (NO_FACE, MULTIPLE_FACES, TECHNICAL_ERROR, ENROLLMENT_REQUIRED)
+            if raw_status in ("NO_FACE", "MULTIPLE_FACES", "TECHNICAL_ERROR", "ENROLLMENT_REQUIRED"):
                 is_pun = raw_status == "MULTIPLE_FACES"
+                if raw_status == "ENROLLMENT_REQUIRED":
+                    guidance = "Complete 3-angle face calibration before verification can begin."
+                elif raw_status == "MULTIPLE_FACES":
+                    guidance = "Multiple faces detected in frame."
+                else:
+                    guidance = "Face not clearly visible; adjust camera framing or lighting."
                 return DecisionMeta(
                     final_verdict=raw_status,
                     raw_status=raw_status,
@@ -251,15 +257,11 @@ class ConformalCausalBrain:
                     adaptive_alpha=round(alpha_t, 4),
                     liveness_quantile=round(q_live, 4),
                     identity_dist_quantile=round(q_id, 4),
-                    causal_root_cause="NONE" if is_pun else "EXOGENOUS_QUALITY_DEGRADATION",
+                    causal_root_cause="NONE" if (is_pun or raw_status == "ENROLLMENT_REQUIRED") else "EXOGENOUS_QUALITY_DEGRADATION",
                     top_confounder=top_confounder,
                     confounder_explained_ratio=0.0,
                     counterfactual_score=None,
-                    guidance_message=(
-                        "Multiple faces detected in frame."
-                        if raw_status == "MULTIPLE_FACES"
-                        else "Face not clearly visible; adjust camera framing or lighting."
-                    ),
+                    guidance_message=guidance,
                 )
 
             # Evaluate Causal Counterfactual Attribution for raw SPOOF_DETECTED / IDENTITY_MISMATCH

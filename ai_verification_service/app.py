@@ -128,6 +128,11 @@ class ExtractEmbeddingResponse(BaseModel):
     error: str = ""
 
 
+class EnrollCalibratedRequest(BaseModel):
+    frames_base64: list[str] = Field(..., min_length=3, max_length=5)
+    pose_labels: Optional[list[str]] = None
+
+
 class VerifyRequest(BaseModel):
     image_base64: str = Field(..., min_length=1, max_length=MAX_IMAGE_BASE64_LEN)
     reference_embedding: Optional[list[float]] = None
@@ -288,6 +293,37 @@ def extract_embedding(payload: ExtractEmbeddingRequest):
     if err:
         return ExtractEmbeddingResponse(ok=False, embedding=None, error=err)
     return ExtractEmbeddingResponse(ok=True, embedding=emb, error="")
+
+
+@app.post(
+    "/api/v1/enroll-calibrated",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def enroll_calibrated(payload: EnrollCalibratedRequest):
+    frames = []
+    for b64 in payload.frames_base64:
+        if len(b64) > MAX_IMAGE_BASE64_LEN:
+            raise HTTPException(status_code=413, detail="Frame payload too large.")
+        img = decode_image_base64(b64)
+        if img is not None:
+            frames.append(img)
+    if len(frames) < 3:
+        raise HTTPException(
+            status_code=400,
+            detail="At least 3 decodable angle frames (front, left, right) are required.",
+        )
+    pipeline = get_pipeline()
+    try:
+        return pipeline.enroll_calibrated(frames, pose_labels=payload.pose_labels)
+    except Exception as exc:
+        logger.warning("enroll_calibrated inference error: %s", type(exc).__name__)
+        return {
+            "ok": False,
+            "embedding": None,
+            "issues": ["TECHNICAL_ERROR"],
+            "angles": [],
+            "reason": "Internal calibration error.",
+        }
 
 
 @app.post(
