@@ -3,172 +3,258 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ed-Watch AI Proctoring — YouTube / Vimeo &amp; Live Progress Sandbox</title>
+  <title>Ed-Watch AI Proctoring — Live Sandbox</title>
   <style>
     :root {
-      --bg: #0f172a; --card: #1e293b; --muted: #334155; --text: #f8fafc;
-      --sub: #94a3b8; --primary: #3b82f6; --green: #10b981; --red: #ef4444; --amber: #f59e0b;
+      --bg: #0b1120; --card: #131c31; --panel: #0f172a; --border: #26334d;
+      --text: #f8fafc; --sub: #94a3b8; --primary: #3b82f6;
+      --green: #10b981; --red: #ef4444; --amber: #f59e0b;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 18px; }
-    .container { max-width: 1320px; margin: 0 auto; display: grid; gap: 16px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--muted); padding-bottom: 12px; }
-    h1 { font-size: 18px; margin: 0; }
-    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--muted); }
-    .badge.ok { background: rgba(16,185,129,.2); color: #34d399; }
-    .badge.warn { background: rgba(245,158,11,.2); color: #fbbf24; }
-    .badge.err { background: rgba(239,68,68,.2); color: #f87171; }
-    .grid { display: grid; grid-template-columns: 1.28fr 1fr; gap: 18px; align-items: start; }
-    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
-    .card { background: var(--card); border: 1px solid var(--muted); border-radius: 12px; padding: 15px; }
-    .player-stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 1280px; margin: 0 auto; display: grid; gap: 14px; }
+
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    h1 { font-size: 17px; margin: 0; font-weight: 700; }
+    .sub-txt { font-size: 12px; color: var(--sub); }
+
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #1e293b; color: var(--sub); border: 1px solid var(--border); }
+    .badge.ok { background: rgba(16,185,129,.18); border-color: rgba(16,185,129,.45); color: #34d399; }
+    .badge.warn { background: rgba(245,158,11,.18); border-color: rgba(245,158,11,.45); color: #fbbf24; }
+    .badge.err { background: rgba(239,68,68,.18); border-color: rgba(239,68,68,.45); color: #f87171; }
+
+    .main-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 980px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    button {
+      background: var(--primary); color: #fff; border: none; padding: 7px 12px;
+      border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    button.sec { background: #24324b; color: var(--text); }
+    button.warn { background: #b45309; }
+    button.danger { background: #b91c1c; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    select, input[type="text"], input[type="number"] {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px;
+    }
+    input[type="text"] { flex: 1; min-width: 180px; }
+
+    /* Video Stage + Integrated Anomaly Pause Overlay */
+    .player-stage {
+      position: relative; width: 100%; aspect-ratio: 16/9;
+      background: #000; border-radius: 10px; overflow: hidden; margin-top: 10px;
+    }
     .player-stage iframe, .player-stage video { width: 100%; height: 100%; border: 0; display: block; }
-    .cam-wrap { position: relative; border-radius: 8px; overflow: hidden; background: #000; }
+    .video-pause-overlay {
+      position: absolute; inset: 0; background: rgba(11, 17, 32, 0.86);
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 20px; z-index: 15; backdrop-filter: blur(4px);
+    }
+    .video-pause-overlay.open { display: flex; }
+    .video-pause-overlay h3 { margin: 0 0 6px; font-size: 17px; color: #fca5a5; }
+    .video-pause-overlay p { margin: 0 0 14px; font-size: 13px; color: #e2e8f0; max-width: 420px; }
+
+    /* Progress Bar & Clear Stats */
+    .progress-wrap { margin-top: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+    .progress-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; }
+    .progress-track { width: 100%; height: 10px; background: #1e293b; border-radius: 999px; overflow: hidden; }
+    .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.3s ease; }
+
+    .stats-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    @media (max-width: 640px) { .stats-4 { grid-template-columns: repeat(2, 1fr); } }
+    .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .stat .lbl { font-size: 10px; text-transform: uppercase; color: var(--sub); letter-spacing: .04em; }
+    .stat .val { font-size: 13px; font-weight: 700; margin-top: 3px; }
+
+    .record-strip {
+      margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .record-strip.recording { background: rgba(16,185,129,.14); border: 1px solid rgba(16,185,129,.45); color: #34d399; }
+    .record-strip.stopped { background: rgba(245,158,11,.14); border: 1px solid rgba(245,158,11,.45); color: #fcd34d; }
+    .record-strip.blocked { background: rgba(239,68,68,.14); border: 1px solid rgba(239,68,68,.45); color: #fca5a5; }
+
+    .bucket-grid { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+    .bucket { width: 18px; height: 14px; border-radius: 3px; background: #26334d; font-size: 8px; display: flex; align-items: center; justify-content: center; color: #94a3b8; }
+    .bucket.verified { background: #10b981; color: #052e16; font-weight: 700; }
+    .bucket.current { outline: 2px solid #3b82f6; }
+
+    /* Camera + Overlay */
+    .cam-wrap { position: relative; border-radius: 10px; overflow: hidden; background: #000; margin-top: 10px; border: 1px solid var(--border); }
     .cam { width: 100%; transform: scaleX(-1); aspect-ratio: 4/3; object-fit: cover; display: block; }
     #camOverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
-    button { background: var(--primary); color: #fff; border: none; padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    button.sec { background: var(--muted); }
-    button.warn { background: #b45309; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    select, input[type="text"] { background: var(--bg); color: var(--text); border: 1px solid var(--muted); border-radius: 7px; padding: 6px 9px; font-size: 12px; }
-    input[type="text"] { flex: 1; min-width: 210px; }
-    .cam-row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: start; margin-top: 10px; }
-    .ref-box { border: 1px solid var(--muted); border-radius: 8px; padding: 6px; background: rgba(15,23,42,.6); text-align: center; }
-    .ref-box img { width: 100%; border-radius: 6px; aspect-ratio: 4/3; object-fit: cover; transform: scaleX(-1); background: #000; }
+
+    .cam-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .ref-strip { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+    .ref-strip img { width: 48px; height: 36px; border-radius: 6px; object-fit: cover; transform: scaleX(-1); background: #000; }
+
+    .toggle-lbl { font-size: 12px; color: var(--sub); display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+
+    /* Collapsible Developer Diagnostics */
+    details.dev-drawer { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    details.dev-drawer summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--sub); list-style: none; display: flex; justify-content: space-between; align-items: center; }
+    details.dev-drawer[open] summary { color: var(--text); margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .dev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 980px) { .dev-grid { grid-template-columns: 1fr; } }
+
     .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    .pill { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: rgba(15,23,42,.7); border: 1px solid var(--muted); color: var(--sub); }
+    .pill { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); color: var(--sub); }
     .pill.ok { border-color: rgba(16,185,129,.5); color: #34d399; }
     .pill.warn { border-color: rgba(245,158,11,.5); color: #fbbf24; }
     .pill.err { border-color: rgba(239,68,68,.5); color: #f87171; }
-    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
-    .metrics-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
-    @media (max-width: 680px) { .metrics-4 { grid-template-columns: repeat(2, 1fr); } }
-    .metric { background: rgba(15,23,42,.6); border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; }
-    .metric .lbl { font-size: 10px; text-transform: uppercase; color: var(--sub); }
-    .metric .val { font-size: 12px; font-weight: 600; margin-top: 2px; }
-    .banner { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 12px; display: none; }
+
+    .banner { margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 12px; display: none; }
     .banner.info { display: block; background: rgba(59,130,246,.15); border: 1px solid rgba(59,130,246,.4); color: #93c5fd; }
     .banner.warn { display: block; background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.4); color: #fcd34d; }
-    .record-strip { margin-top: 10px; padding: 9px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .record-strip.recording { background: rgba(16,185,129,.15); border: 1px solid rgba(16,185,129,.45); color: #34d399; }
-    .record-strip.stopped { background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.45); color: #fcd34d; }
-    .record-strip.blocked { background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.45); color: #fca5a5; }
-    .bucket-grid { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; padding: 8px; background: rgba(15,23,42,.7); border: 1px solid var(--muted); border-radius: 8px; }
-    .bucket { width: 16px; height: 14px; border-radius: 3px; background: #334155; font-size: 8px; display: flex; align-items: center; justify-content: center; color: #94a3b8; cursor: default; }
-    .bucket.verified { background: #10b981; color: #052e16; font-weight: 700; }
-    .bucket.current { outline: 2px solid #3b82f6; }
-    .audit-table-wrap { margin-top: 10px; max-height: 180px; overflow-y: auto; border: 1px solid var(--muted); border-radius: 8px; background: rgba(15,23,42,.8); }
+
+    .audit-table-wrap { margin-top: 8px; max-height: 170px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
     table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: ui-monospace, monospace; }
     th, td { padding: 5px 8px; text-align: left; border-bottom: 1px solid rgba(51,65,85,.45); }
     th { position: sticky; top: 0; background: #0f172a; color: var(--sub); font-size: 10px; text-transform: uppercase; }
     .st-rec { color: #34d399; font-weight: 700; }
     .st-stop { color: #fbbf24; font-weight: 700; }
     .st-skip { color: #f87171; font-weight: 700; }
-    .log { margin-top: 10px; max-height: 150px; overflow-y: auto; background: rgba(15,23,42,.8); border: 1px solid var(--muted); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; }
-    .log-item { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(51,65,85,.4); }
-    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
-    .modal-backdrop.open { display: flex; }
-    .modal { background: var(--card); border: 1px solid var(--muted); border-radius: 14px; padding: 20px; max-width: 440px; width: 100%; }
+    .log { margin-top: 8px; max-height: 140px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; }
+    .log-item { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(51,65,85,.35); }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
       <div>
-        <h1>Ed-Watch AI Proctoring — YouTube / Vimeo &amp; Live Progress Sandbox</h1>
-        <div style="font-size:12px;color:var(--sub);margin-top:4px;">
-          Mirrors Ed-Watch Classroom (YouTube IFrame API &amp; Vimeo SDK) · Live 10s Verified Watch Buckets · Exact Timestamp Audit Trail · Phase 2 Camera &amp; Motion Forensics
-        </div>
+        <h1>Ed-Watch AI Proctoring Sandbox</h1>
+        <div class="sub-txt">Live face tracking, spoof &amp; anomaly overlay, automatic video pause, and verified watch progress</div>
       </div>
-      <div class="row" style="margin:0;">
-        <span id="leaseBadge" class="badge ok">Tab Lease: Active</span>
+      <div class="row">
+        <span id="statusBadge" class="badge">Ready</span>
         <span id="camRiskBadge" class="badge">Cam Risk: LOW</span>
-        <span id="statusBadge" class="badge">Not Enrolled</span>
+        <span id="leaseBadge" class="badge ok">Tab Lease: Active</span>
       </div>
     </header>
 
-    <div class="grid">
-      <!-- Left: YouTube / Vimeo / MP4 Player + Live Progress & Timestamp Inspector -->
+    <div class="main-grid">
+      <!-- LEFT: Video Player + Clear Progress Stats -->
       <div class="card">
-        <div class="row" style="margin-top:0;">
-          <select id="presetSelect" title="Select sample player">
-            <option value="https://vimeo.com/76979871">Vimeo Sample (Ed-Watch Vimeo SDK)</option>
-            <option value="https://www.youtube.com/watch?v=M7lc1UVf-VE">YouTube Sample (Ed-Watch YT IFrame API)</option>
-            <option value="mp4">Direct MP4 (Offline Fallback)</option>
+        <div class="row">
+          <select id="presetSelect" title="Select sample video">
+            <option value="https://www.youtube.com/watch?v=KMxo3T_MTvY">Python in 100 Seconds (YouTube, ~2m)</option>
+            <option value="https://www.youtube.com/watch?v=aircAruvnKk">3Blue1Brown: Neural Networks (YouTube, 19m)</option>
+            <option value="https://vimeo.com/76979871">Vimeo Demo (Vimeo, ~1m)</option>
+            <option value="mp4">For Bigger Fun (Direct MP4, ~1m)</option>
           </select>
-          <input type="text" id="videoUrlInput" placeholder="Paste any YouTube or Vimeo URL..." value="https://vimeo.com/76979871" />
-          <button type="button" id="loadVideoBtn">Load Video</button>
+          <input type="text" id="videoUrlInput" placeholder="Paste YouTube or Vimeo URL..." value="https://www.youtube.com/watch?v=KMxo3T_MTvY" />
+          <button type="button" id="loadVideoBtn">Load</button>
         </div>
 
-        <div class="player-stage" id="playerMount" style="margin-top:10px;"></div>
+        <div class="player-stage" id="playerMount">
+          <div class="video-pause-overlay" id="videoPauseOverlay">
+            <h3 id="pauseOverlayTitle">Video Paused — Anomaly Detected</h3>
+            <p id="pauseOverlayDesc">Look directly at the camera to resume playback.</p>
+            <div class="row">
+              <button type="button" id="overlayVerifyResumeBtn">Verify &amp; Resume</button>
+            </div>
+          </div>
+        </div>
 
-        <!-- Live Recording State & Exact Reason Banner -->
         <div id="recordStrip" class="record-strip stopped">
-          <span id="recordStateText">■ STOPPED RECORDING — Video Paused</span>
-          <span id="providerLabel" style="font-size:11px;opacity:.85;">Provider: Vimeo</span>
+          <span id="recordStateText">PAUSED — Press Play to start verified progress</span>
+          <span id="providerLabel" style="font-size:11px;opacity:.85;">VIMEO</span>
         </div>
 
-        <div class="metrics-4">
-          <div class="metric"><div class="lbl">Playhead</div><div class="val" id="mPlayhead">0:00 / 0:00</div></div>
-          <div class="metric"><div class="lbl">Verified Watched</div><div class="val" id="mVerified">0s (0%)</div></div>
-          <div class="metric"><div class="lbl">Playback Rate</div><div class="val" id="mRate">1.00x (Max 1.5x)</div></div>
-          <div class="metric"><div class="lbl">Last Recorded</div><div class="val" id="mLastRec">—</div></div>
+        <!-- Clear Progress Bar -->
+        <div class="progress-wrap">
+          <div class="progress-head">
+            <span><strong>Verified Watch Progress</strong></span>
+            <span id="progressSummaryTxt">0% (0s / 0s)</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="bucket-grid" id="bucketGrid">
+            <span class="sub-txt">Press Play to track 10-second verified segments...</span>
+          </div>
         </div>
 
+        <div class="stats-4">
+          <div class="stat"><div class="lbl">Playhead</div><div class="val" id="mPlayhead">0:00 / 0:00</div></div>
+          <div class="stat"><div class="lbl">Verified Time</div><div class="val" id="mVerified">0s (0%)</div></div>
+          <div class="stat"><div class="lbl">Playback Speed</div><div class="val" id="mRate">1.00x</div></div>
+          <div class="stat"><div class="lbl">Last Recorded</div><div class="val" id="mLastRec">—</div></div>
+        </div>
+
+        <div class="row" style="margin-top:10px;justify-content:space-between;">
+          <label class="toggle-lbl">
+            <input type="checkbox" id="pauseAnomalyToggle" checked /> Auto-pause video on spoof / anomaly
+          </label>
+          <div class="row">
+            <button type="button" class="sec" id="resumePosBtn" style="display:none;">Resume @ 0:00</button>
+            <button type="button" class="sec" id="resetSessionBtn">Reset Progress</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Live Camera + Clear Spoof / Anomaly Overlay -->
+      <div class="card">
         <div class="row" style="justify-content:space-between;">
-          <span style="font-size:11px;color:var(--sub);">
-            <strong style="color:var(--text);">Server-Verified 10s Watch Buckets</strong> (Green = server verified · Gray = unwatched/skipped)
-          </span>
-          <div class="row" style="margin:0;">
-            <label style="font-size:11px;color:var(--sub);">
-              <input type="checkbox" id="pauseNoFaceToggle" checked /> Pause on No Face
-            </label>
-            <button type="button" class="sec" id="resumePosBtn" style="padding:4px 8px;font-size:11px;display:none;">Resume @ 0:00</button>
-            <button type="button" class="sec" id="claimLeaseBtn" style="padding:4px 8px;font-size:11px;">Claim Server Lease</button>
-            <button type="button" class="sec" id="resetSessionBtn" style="padding:4px 8px;font-size:11px;">Reset All</button>
+          <strong style="font-size:14px;">Live Face &amp; Spoof Monitor</strong>
+          <label class="toggle-lbl">
+            <input type="checkbox" id="autoPoll" checked /> Auto-monitor (2s)
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:8px;">
+          <button type="button" id="enrollBtn">1. Enroll Face</button>
+          <button type="button" id="checkBtn" class="sec">Check Now</button>
+          <button type="button" id="burstBtn" class="sec">5-Frame Burst</button>
+        </div>
+
+        <div class="cam-wrap">
+          <video id="camVideo" class="cam" autoplay muted playsinline></video>
+          <canvas id="camOverlay"></canvas>
+        </div>
+
+        <div class="cam-stats">
+          <div class="stat"><div class="lbl">Status &amp; Liveness</div><div class="val" id="mLive">Waiting for check…</div></div>
+          <div class="stat"><div class="lbl">Identity Match</div><div class="val" id="mId">Not enrolled</div></div>
+          <div class="stat"><div class="lbl">Head Pose</div><div class="val" id="mPose">—</div></div>
+          <div class="stat"><div class="lbl">Eyes &amp; Quality</div><div class="val" id="mQual">—</div></div>
+        </div>
+
+        <div class="ref-strip">
+          <img id="refPhotoImg" alt="Not enrolled" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+          <div style="flex:1;">
+            <div style="font-size:12px;font-weight:600;">Enrolled Reference</div>
+            <div id="refStatusText" class="sub-txt">Not enrolled — click "1. Enroll Face" to enable 1:1 identity matching</div>
           </div>
         </div>
-        <div class="bucket-grid" id="bucketGrid">
-          <span style="font-size:11px;color:var(--sub);">Press Play to populate 10-second watch buckets...</span>
-        </div>
+      </div>
+    </div>
 
-        <div class="row" style="margin-top:8px;padding:7px 9px;background:rgba(15,23,42,.55);border:1px solid var(--muted);border-radius:8px;">
-          <span style="font-size:11px;color:var(--sub);font-weight:600;">Test Server Anti-Cheat:</span>
-          <button type="button" class="warn" id="simSpeedBtn" style="padding:4px 8px;font-size:11px;">Simulate 2.5x Hack</button>
-          <button type="button" class="warn" id="simClockBtn" style="padding:4px 8px;font-size:11px;">Simulate Clock Dilation</button>
-          <button type="button" class="warn" id="simStaleLeaseBtn" style="padding:4px 8px;font-size:11px;">Simulate Stale Lease (409)</button>
-          <span id="clockHud" style="font-size:11px;color:var(--sub);margin-left:auto;">rAF: — Hz · IOv2: —</span>
-        </div>
+    <!-- COLLAPSIBLE ADVANCED DIAGNOSTICS & AUDIT TOOLS -->
+    <details class="dev-drawer">
+      <summary>
+        <span>Advanced Diagnostics, Anti-Cheat Simulators &amp; Audit Logs (Phases 2–5)</span>
+        <span class="sub-txt" id="clockHud">rAF: — Hz</span>
+      </summary>
 
-        <!-- Live Timestamp Audit Log -->
-        <div style="margin-top:10px;font-size:11px;color:var(--sub);display:flex;justify-content:space-between;">
-          <strong style="color:var(--text);">Live Progress &amp; Timestamp Recording Log (Shows When &amp; Why Recording Starts / Stops / Rejects)</strong>
-          <span>Heartbeat every 5s</span>
-        </div>
-        <div class="audit-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Wall Time</th>
-                <th>Video Segment</th>
-                <th>Rate</th>
-                <th>Decision</th>
-                <th>Why (Exact Reason)</th>
-              </tr>
-            </thead>
-            <tbody id="auditTableBody">
-              <tr><td colspan="5" style="color:var(--sub);">Press Play on the video to see live timestamp recording...</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--muted);">
-          <div class="row" style="margin-top:0;justify-content:space-between;">
-            <strong style="font-size:11px;color:var(--sub);text-transform:uppercase;">Pre-Flight 3s Camera Readiness</strong>
-            <button type="button" class="sec" id="readinessBtn" style="padding:5px 10px;font-size:11px;">0. Run 3s Readiness Check</button>
+      <div class="dev-grid">
+        <div class="card" style="background:var(--panel);">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:12px;">Pre-Flight 3s Camera Readiness &amp; 3D Challenge</strong>
+            <div class="row">
+              <button type="button" class="sec" id="readinessBtn">Run 3s Readiness</button>
+              <button type="button" class="warn" id="headTurnBtn">3D Head-Turn</button>
+            </div>
           </div>
-          <div class="pills" id="readinessPills">
+          <div class="pills">
             <span class="pill" id="pFace">Single Face: —</span>
             <span class="pill" id="pFrame">Framing: —</span>
             <span class="pill" id="pLight">Lighting: —</span>
@@ -176,112 +262,76 @@
             <span class="pill" id="pLive">Live Feed: —</span>
             <span class="pill" id="pVcam">Virtual Cam: —</span>
           </div>
-        </div>
-        <div id="challengeBanner" class="banner"></div>
-      </div>
-
-      <!-- Right: Live Camera + Overlay + Phase 2 Forensics HUD -->
-      <div class="card">
-        <div class="row" style="margin-top:0;justify-content:space-between;">
-          <strong style="font-size:13px;">Live Camera &amp; Motion Monitor</strong>
-          <label style="font-size:12px;color:var(--sub);">
-            <input type="checkbox" id="autoPoll" /> Auto-poll (3s)
-          </label>
-        </div>
-
-        <div class="row" style="margin-top:8px;">
-          <button type="button" id="enrollBtn">1. Enroll Face</button>
-          <button type="button" id="checkBtn" class="sec">2. Single Check</button>
-          <button type="button" id="burstBtn" class="sec">3. 5-Frame Burst</button>
-          <button type="button" id="headTurnBtn" class="warn">4. 3D Head-Turn</button>
-        </div>
-
-        <div class="cam-row">
-          <div class="cam-wrap">
-            <video id="camVideo" class="cam" autoplay muted playsinline></video>
-            <canvas id="camOverlay"></canvas>
-          </div>
-          <div class="ref-box">
-            <div style="font-size:10px;color:var(--sub);margin-bottom:4px;text-transform:uppercase;">Enrolled Ref</div>
-            <img id="refPhotoImg" alt="Not enrolled" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
-            <div id="refStatusText" style="font-size:10px;color:var(--sub);margin-top:4px;">Not enrolled</div>
+          <div id="challengeBanner" class="banner"></div>
+          <div id="fairGuidanceBanner" class="banner"></div>
+          <div class="cam-stats" style="margin-top:8px;">
+            <div class="stat"><div class="lbl">Burst 3D Motion</div><div class="val" id="mBurst">—</div></div>
+            <div class="stat"><div class="lbl">Replay / Scene Risk</div><div class="val" id="mTemporal">—</div></div>
+            <div class="stat"><div class="lbl">Fair AI Brain</div><div class="val" id="mFairBrain">—</div></div>
+            <div class="stat"><div class="lbl">Causal Root Cause</div><div class="val" id="mCausal">—</div></div>
           </div>
         </div>
 
-        <div class="metrics">
-          <div class="metric"><div class="lbl">Face &amp; Liveness (CNN)</div><div class="val" id="mLive">—</div></div>
-          <div class="metric"><div class="lbl">Identity &amp; Step-Drift</div><div class="val" id="mId">—</div></div>
-          <div class="metric"><div class="lbl">3D Pose (Yaw/Pitch/Roll)</div><div class="val" id="mPose">—</div></div>
-          <div class="metric"><div class="lbl">Both-Eyes &amp; Quality</div><div class="val" id="mQual">—</div></div>
-          <div class="metric"><div class="lbl">Burst 3D Motion / Challenge</div><div class="val" id="mBurst">—</div></div>
-          <div class="metric"><div class="lbl">Replay / Scene / Cam Risk</div><div class="val" id="mTemporal">—</div></div>
-          <div class="metric"><div class="lbl">Fair AI Brain (Conformal)</div><div class="val" id="mFairBrain">—</div></div>
-          <div class="metric"><div class="lbl">Causal Root Cause</div><div class="val" id="mCausal">—</div></div>
+        <div class="card" style="background:var(--panel);">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:12px;">Anti-Cheat Simulators &amp; Event Log</strong>
+            <button type="button" class="sec" id="claimLeaseBtn">Claim Lease</button>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button type="button" class="warn" id="simSpeedBtn">Simulate 2.5x</button>
+            <button type="button" class="warn" id="simClockBtn">Simulate Clock Dilation</button>
+            <button type="button" class="warn" id="simStaleLeaseBtn">Simulate Stale Lease</button>
+          </div>
+          <div class="log" id="devLog">
+            <div class="sub-txt">Monitoring events will appear here...</div>
+          </div>
         </div>
-        <div id="fairGuidanceBanner" class="banner"></div>
 
-        <div class="log" id="devLog">
-          <div style="color:var(--sub);">Click "0. Run 3s Readiness Check" then "1. Enroll Face". Try scrubbing forward, switching tabs, opening a 2nd tab, or playing at 2x speed to see exact stop reasons!</div>
+        <div class="card" style="background:var(--panel);">
+          <strong style="font-size:12px;">Watch Timestamp Audit Trail</strong>
+          <div class="audit-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Time</th><th>Segment</th><th>Rate</th><th>Decision</th><th>Reason</th></tr>
+              </thead>
+              <tbody id="auditTableBody">
+                <tr><td colspan="5" class="sub-txt">Press Play to record watch segments...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="background:var(--panel);">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:12px;">Merkle Audit Trail &amp; ProctorRedBench</strong>
+            <span class="badge warn" id="proofVerifyBadge">No Proof</span>
+          </div>
+          <div class="cam-stats" style="margin-top:8px;">
+            <div class="stat"><div class="lbl">Merkle Root</div><div class="val" id="mMerkleRoot" style="font-family:monospace;font-size:11px;">—</div></div>
+            <div class="stat"><div class="lbl">Windows / Flagged / Purged</div><div class="val" id="mMerkleCounts">0 / 0 / 0</div></div>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button type="button" class="sec" id="refreshAuditBtn">Refresh Tree</button>
+            <button type="button" class="warn" id="purgeBenignBtn">Purge Benign (GDPR)</button>
+            <input type="number" id="proofLeafIdx" value="0" min="0" style="width:68px;" />
+            <button type="button" id="exportProofBtn">Verify Proof</button>
+            <button type="button" class="danger" id="tamperProofBtn" disabled>Tamper</button>
+          </div>
+          <div class="log" id="merkleProofBox" style="max-height:90px;"></div>
+          <div class="row" style="margin-top:8px;justify-content:space-between;">
+            <button type="button" id="runRedbenchBtn">Run 15 ProctorRedBench Scenarios</button>
+            <span id="rbScore" class="sub-txt">Not run</span>
+          </div>
+          <div id="rbRates" class="sub-txt" style="margin-top:4px;"></div>
+          <div class="audit-table-wrap" style="max-height:110px;">
+            <table>
+              <thead><tr><th>ID</th><th>Phase</th><th>Scenario</th><th>Result</th><th>Behavior</th></tr></thead>
+              <tbody id="redbenchTableBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
-    </div>
-
-    <div class="grid" style="margin-top:14px;">
-      <!-- PHASE 5A: REDACTABLE MERKLE AUDIT TRAIL -->
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-          <h2 style="margin:0;">Phase 5: Tamper-Proof Merkle Audit Trail (RedactableAudit-Log)</h2>
-          <span class="badge warn" id="proofVerifyBadge">No Proof Exported</span>
-        </div>
-        <div class="metrics" style="margin-bottom:10px;">
-          <div class="metric"><div class="lbl">Merkle Root (RFC 9162)</div><div class="val" id="mMerkleRoot" style="font-family:monospace;font-size:11px;">—</div></div>
-          <div class="metric"><div class="lbl">Windows / Flagged / Purged</div><div class="val" id="mMerkleCounts">0 / 0 / 0</div></div>
-        </div>
-        <div class="row" style="margin-bottom:8px;">
-          <button type="button" class="secondary" id="refreshAuditBtn">Refresh Tree</button>
-          <button type="button" class="warn" id="purgeBenignBtn">Purge Benign Keys (GDPR)</button>
-          <input type="number" id="proofLeafIdx" value="0" min="0" style="width:74px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:#0f172a;color:var(--text);font-size:12px;" title="Leaf Index" />
-          <button type="button" id="exportProofBtn">Export &amp; Verify Proof</button>
-          <button type="button" class="danger" id="tamperProofBtn" disabled>Tamper 1 Field &amp; Re-Verify</button>
-        </div>
-        <div class="log" id="merkleProofBox" style="max-height:175px;">
-          <div style="color:var(--sub);">Every AI check and watch heartbeat appends a salted RFC 9162 leaf hash. Click "Purge Benign Keys (GDPR)" to cryptographically shred benign windows while keeping flagged dispute proofs 100% verifiable.</div>
-        </div>
-      </div>
-
-      <!-- PHASE 5B: PROCTORREDBENCH AUTOMATED BENCHMARK -->
-      <div class="card">
-        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
-          <h2 style="margin:0;">Phase 5: Automated Cheat-Testing Robot (ProctorRedBench)</h2>
-          <button type="button" id="runRedbenchBtn">Run 15 Adversarial &amp; Fairness Scenarios</button>
-        </div>
-        <div class="metrics" style="margin-bottom:10px;">
-          <div class="metric"><div class="lbl">Scorecard</div><div class="val" id="rbScore">Not run yet</div></div>
-          <div class="metric"><div class="lbl">Attack Block / Benign False-Alarm</div><div class="val" id="rbRates">—</div></div>
-        </div>
-        <div class="audit-wrap" style="max-height:175px;">
-          <table class="audit-table">
-            <thead>
-              <tr><th>ID</th><th>Phase</th><th>Scenario</th><th>Result</th><th>Defended Behavior</th></tr>
-            </thead>
-            <tbody id="redbenchTableBody">
-              <tr><td colspan="5" style="color:var(--sub);">Click "Run 15 Adversarial &amp; Fairness Scenarios" to test Phases 1–5 live.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-backdrop" id="modalBackdrop">
-    <div class="modal">
-      <h3 id="modalTitle" style="margin-top:0;">Verification Required</h3>
-      <p id="modalDesc" style="font-size:13px;color:var(--sub);"></p>
-      <div id="modalAlert" style="display:none;padding:8px 10px;border-radius:8px;background:rgba(239,68,68,.15);color:#fca5a5;font-size:12px;margin-bottom:10px;"></div>
-      <div class="row" style="justify-content:flex-end;">
-        <button type="button" id="modalActionBtn">Verify &amp; Resume</button>
-      </div>
-    </div>
+    </details>
   </div>
 
   <script>
@@ -292,18 +342,19 @@
     const SANDBOX_USER_ID = "demo-student-1";
 
     let sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
-    let currentVideoId = "vimeo-76979871";
+    let currentVideoId = "youtube-KMxo3T_MTvY";
+    let consecutiveSpoofCount = 0;
     let serverLeaseEpoch = 0;
     let savedResumePosition = 0;
     let refEmbedding = null;
     let checking = false;
-    let modalMode = null;
+    let pausedByAnomaly = false;
 
-    // Real rAF compositor cadence & IntersectionObserver v2 occlusion state
+    // rAF cadence & IntersectionObserver v2
     let measuredRafHz = 60.0;
     let rafFrameCount = 0;
     let rafWindowStart = performance.now();
-    let ioVisible = null; // null = unsupported (Firefox/Safari), true/false on Chromium IOv2
+    let ioVisible = null;
     let lastClientHeartbeatPerfMs = performance.now();
 
     (function trackRafCadence() {
@@ -319,7 +370,6 @@
       requestAnimationFrame(trackRafCadence);
     })();
 
-    // Feature-detected IntersectionObserver v2 (Chromium trackVisibility)
     try {
       const playerStageEl = document.getElementById("playerMount");
       if (playerStageEl && typeof IntersectionObserver !== "undefined") {
@@ -330,98 +380,110 @@
         }, { threshold: [0.5], trackVisibility: true, delay: 100 });
         io.observe(playerStageEl);
       }
-    } catch {
-      ioVisible = null;
-    }
+    } catch { ioVisible = null; }
 
-    // Video & Progress State
-    let activePlayer = null; // { provider, play, pause, getTime, getDuration, getRate, isPlaying, destroy }
+    let activePlayer = null;
     let videoDuration = 0;
     let currentPlayhead = 0;
     let currentRate = 1.0;
     let playerIsPlaying = false;
     let lastTickPlayhead = 0;
-    let lastTickWallMs = 0;
     let lastHeartbeatWallMs = 0;
     let verifiedBuckets = new Set();
     let verifiedSecondsTotal = 0;
 
-    // Suspension / Stop Reasons (transparent!)
     let stopReasons = {
       tabHidden: false,
       windowBlurred: false,
       leaseSuperseded: false,
       cameraLost: false,
-      aiBlocked: null, // e.g. "NO_FACE", "SPOOF_DETECTED", "IDENTITY_MISMATCH"
+      aiBlocked: null,
       rateViolation: false,
     };
 
-    // Camera hardware & timing telemetry
     let activeTrackMeta = { label: "", device_id: "", group_id: "", frame_interval_std_ms: null, track_reconnected: false };
     let frameTimes = [];
     let cameraLostTimer = null;
 
     const camVideo = document.getElementById("camVideo");
     const camOverlay = document.getElementById("camOverlay");
-    const statusBadge = document.getElementById("statusBadge");
-    const camRiskBadge = document.getElementById("camRiskBadge");
-    const leaseBadge = document.getElementById("leaseBadge");
     const devLog = document.getElementById("devLog");
-    const challengeBanner = document.getElementById("challengeBanner");
     const auditTableBody = document.getElementById("auditTableBody");
     const bucketGrid = document.getElementById("bucketGrid");
     const recordStrip = document.getElementById("recordStrip");
     const recordStateText = document.getElementById("recordStateText");
+    const statusBadge = document.getElementById("statusBadge");
+    const leaseBadge = document.getElementById("leaseBadge");
+    const camRiskBadge = document.getElementById("camRiskBadge");
+    const challengeBanner = document.getElementById("challengeBanner");
+    const pauseOverlay = document.getElementById("videoPauseOverlay");
 
-    // Multi-tab & cross-device single-lease fencing (Server Monotonic Epoch + BroadcastChannel)
-    const leaseChannel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("edwatch_sandbox_lease") : null;
-    async function claimTabLease() {
-      try {
-        const r = await fetch("/api/v1/watch/lease/acquire", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            user_id: SANDBOX_USER_ID,
-            video_id: currentVideoId,
-            client_tab_id: TAB_ID,
-          }),
-        });
-        const data = await r.json();
-        serverLeaseEpoch = data.lease_epoch || serverLeaseEpoch + 1;
-      } catch {}
-      stopReasons.leaseSuperseded = false;
-      leaseBadge.textContent = `Server Lease: Epoch #${serverLeaseEpoch}`;
-      leaseBadge.className = "badge ok";
-      if (leaseChannel) leaseChannel.postMessage({ type: "CLAIM_LEASE", tabId: TAB_ID, epoch: serverLeaseEpoch });
-      addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "RECORDED", `Server lease epoch #${serverLeaseEpoch} acquired`);
-      updateRecordBanner();
+    function fmtSec(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}:${String(s).padStart(2, "0")}`;
     }
-    if (leaseChannel) {
-      leaseChannel.onmessage = (ev) => {
-        if (ev.data && ev.data.type === "CLAIM_LEASE" && ev.data.tabId !== TAB_ID) {
-          stopReasons.leaseSuperseded = true;
-          leaseBadge.textContent = `Lease Superseded (Epoch #${ev.data.epoch || "?"})`;
-          leaseBadge.className = "badge err";
-          activePlayer?.pause();
-          addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Another tab claimed a higher server lease epoch");
+
+    function logEvent(code, ok, detail) {
+      const div = document.createElement("div");
+      div.className = "log-item";
+      div.innerHTML = `<span style="color:${ok ? "#34d399" : "#f87171"}">${code}</span><span>${detail || ""}</span>`;
+      devLog.prepend(div);
+      while (devLog.children.length > 35) devLog.lastChild.remove();
+    }
+
+    function addAuditRow(source, fromSec, toSec, rate, decision, reason) {
+      if (auditTableBody.children.length === 1 && auditTableBody.children[0].children.length === 1) {
+        auditTableBody.innerHTML = "";
+      }
+      const tr = document.createElement("tr");
+      const cls = decision === "RECORDED" ? "st-rec" : decision === "SKIPPED" ? "st-skip" : "st-stop";
+      tr.innerHTML = `<td>${new Date().toLocaleTimeString()}</td><td>${fmtSec(fromSec)}→${fmtSec(toSec)}</td><td>${Number(rate || 1).toFixed(2)}x</td><td class="${cls}">${decision}</td><td>${reason}</td>`;
+      auditTableBody.prepend(tr);
+      while (auditTableBody.children.length > 40) auditTableBody.lastChild.remove();
+    }
+
+    /* ---------------- Server Tab Lease & Watch Ledger ---------------- */
+    let leasePromise = null;
+    async function claimTabLease() {
+      if (leasePromise) return leasePromise;
+      leasePromise = (async () => {
+        try {
+          const r = await fetch("/api/v1/watch/lease", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ user_id: SANDBOX_USER_ID, video_id: currentVideoId, client_tab_id: TAB_ID }),
+          });
+          const data = await r.json();
+          serverLeaseEpoch = Math.max(serverLeaseEpoch, data.lease_epoch || 0);
+          stopReasons.leaseSuperseded = false;
+          leaseBadge.textContent = `Tab Lease: #${serverLeaseEpoch}`;
+          leaseBadge.className = "badge ok";
           updateRecordBanner();
+        } catch (e) {
+          logEvent("LEASE_ERR", false, e.message);
+        } finally {
+          leasePromise = null;
         }
-      };
+      })();
+      return leasePromise;
     }
 
     async function syncServerWatchState() {
       try {
         const r = await fetch(`/api/v1/watch/state?user_id=${encodeURIComponent(SANDBOX_USER_ID)}&video_id=${encodeURIComponent(currentVideoId)}`);
-        const st = await r.json();
-        verifiedBuckets = new Set(st.verified_buckets || []);
-        verifiedSecondsTotal = st.verified_seconds || 0;
-        savedResumePosition = st.last_position_seconds || 0;
-        const btn = document.getElementById("resumePosBtn");
-        if (savedResumePosition >= 5) {
-          btn.style.display = "inline-block";
-          btn.textContent = `Resume @ ${fmtSec(savedResumePosition)}`;
+        const data = await r.json();
+        verifiedBuckets = new Set(data.verified_buckets || []);
+        verifiedSecondsTotal = data.verified_seconds || 0;
+        savedResumePosition = data.last_verified_position || 0;
+        if (data.active_lease_epoch) serverLeaseEpoch = data.active_lease_epoch;
+        const resumeBtn = document.getElementById("resumePosBtn");
+        if (savedResumePosition > 2) {
+          resumeBtn.style.display = "inline-block";
+          resumeBtn.textContent = `Resume @ ${fmtSec(savedResumePosition)}`;
         } else {
-          btn.style.display = "none";
+          resumeBtn.style.display = "none";
         }
         renderBuckets();
         updateRecordBanner();
@@ -433,94 +495,59 @@
       const nowPerf = performance.now();
       const clientWallDeltaMs = overrides.client_wall_delta_ms !== undefined
         ? overrides.client_wall_delta_ms
-        : Math.max(0, nowPerf - lastClientHeartbeatPerfMs);
+        : Math.round(nowPerf - lastClientHeartbeatPerfMs);
       lastClientHeartbeatPerfMs = nowPerf;
-
       const payload = {
         user_id: SANDBOX_USER_ID,
         video_id: currentVideoId,
-        lease_epoch: overrides.lease_epoch !== undefined ? overrides.lease_epoch : serverLeaseEpoch,
-        position_seconds: overrides.position_seconds !== undefined ? overrides.position_seconds : currentPlayhead,
-        duration_seconds: videoDuration || 0,
-        playback_rate: overrides.playback_rate !== undefined ? overrides.playback_rate : currentRate,
+        lease_epoch: overrides.lease_epoch ?? serverLeaseEpoch,
+        position_seconds: overrides.position_seconds ?? currentPlayhead,
+        duration_seconds: videoDuration,
+        playback_rate: overrides.playback_rate ?? currentRate,
         client_wall_delta_ms: clientWallDeltaMs,
-        raf_hz: overrides.raf_hz !== undefined ? overrides.raf_hz : measuredRafHz,
+        raf_hz: measuredRafHz,
         tab_visible: !stopReasons.tabHidden,
         window_focused: !stopReasons.windowBlurred,
         io_visible: ioVisible,
         proctoring_status: stopReasons.aiBlocked || "VERIFIED",
         session_id: sessionId,
       };
-
-      const r = await fetch("/api/v1/watch/heartbeat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const out = await r.json();
-      if (r.status === 409 || out.decision === "LEASE_SUPERSEDED") {
-        stopReasons.leaseSuperseded = true;
-        leaseBadge.textContent = `409 Superseded (Active #${out.active_lease_epoch})`;
-        leaseBadge.className = "badge err";
-        activePlayer?.pause();
-        addAuditRow("LEASE_409", currentPlayhead, currentPlayhead, payload.playback_rate, "SKIPPED", out.reason);
+      try {
+        const r = await fetch("/api/v1/watch/heartbeat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await r.json();
+        if (r.status === 409) {
+          stopReasons.leaseSuperseded = true;
+          leaseBadge.textContent = "Lease Superseded (409)";
+          leaseBadge.className = "badge err";
+          activePlayer?.pause();
+          addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "SKIPPED", data.detail || "409 Stale lease");
+        } else if (data.accepted) {
+          verifiedBuckets = new Set(data.verified_buckets || []);
+          verifiedSecondsTotal = data.verified_seconds || 0;
+          document.getElementById("mLastRec").textContent = fmtSec(currentPlayhead);
+          addAuditRow("SERVER", Math.max(0, currentPlayhead - 5), currentPlayhead, payload.playback_rate, "RECORDED", data.reason);
+        } else {
+          addAuditRow("SERVER", Math.max(0, currentPlayhead - 5), currentPlayhead, payload.playback_rate, "SKIPPED", data.reason);
+        }
+        renderBuckets();
         updateRecordBanner();
-        return out;
+      } catch (e) {
+        logEvent("HEARTBEAT_ERR", false, e.message);
       }
-
-      verifiedBuckets = new Set(out.verified_buckets || []);
-      verifiedSecondsTotal = out.verified_seconds || 0;
-      const segStart = Math.max(0, payload.position_seconds - Math.max(0, out.media_delta_sec || 0));
-      if (out.accepted) {
-        document.getElementById("mLastRec").textContent = `${fmtSec(segStart)}→${fmtSec(payload.position_seconds)}`;
-      }
-      addAuditRow("SERVER_HB", segStart, payload.position_seconds, payload.playback_rate, out.decision, out.reason);
-      renderBuckets();
-      updateRecordBanner();
-      return out;
-    }
-
-    function fmtSec(s) {
-      s = Math.max(0, Math.floor(s || 0));
-      const m = Math.floor(s / 60);
-      const r = s % 60;
-      return `${m}:${String(r).padStart(2, "0")}`;
-    }
-
-    function logEvent(status, ok, detail) {
-      const div = document.createElement("div");
-      div.className = "log-item";
-      const t = new Date().toLocaleTimeString();
-      div.innerHTML = `<span style="color:var(--sub)">${t}</span><strong style="color:${ok ? "var(--green)" : "var(--red)"}">${status}</strong><span style="color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${detail || ""}</span>`;
-      devLog.prepend(div);
-      while (devLog.children.length > 20) devLog.lastChild.remove();
-    }
-
-    function addAuditRow(kind, fromSec, toSec, rate, decision, reason) {
-      if (auditTableBody.children.length === 1 && auditTableBody.children[0].children.length === 1) {
-        auditTableBody.innerHTML = "";
-      }
-      const tr = document.createElement("tr");
-      const cls = decision === "RECORDED" ? "st-rec" : decision === "SKIPPED" ? "st-skip" : "st-stop";
-      tr.innerHTML = `
-        <td>${new Date().toLocaleTimeString()}</td>
-        <td>${fmtSec(fromSec)} → ${fmtSec(toSec)}</td>
-        <td>${Number(rate || 1).toFixed(2)}x</td>
-        <td class="${cls}">${decision}</td>
-        <td>${reason}</td>
-      `;
-      auditTableBody.prepend(tr);
-      while (auditTableBody.children.length > 40) auditTableBody.lastChild.remove();
     }
 
     function getActiveStopReason() {
-      if (stopReasons.leaseSuperseded) return { level: "blocked", text: "Another tab/window took over the active watch lease" };
-      if (stopReasons.tabHidden) return { level: "stopped", text: "Browser tab is hidden / switched away" };
-      if (stopReasons.cameraLost) return { level: "blocked", text: "Camera disconnected for >5 seconds" };
-      if (stopReasons.aiBlocked) return { level: "blocked", text: `AI Verification failed (${stopReasons.aiBlocked})` };
-      if (stopReasons.rateViolation) return { level: "blocked", text: `Playback speed ${currentRate.toFixed(2)}x exceeds ${MAX_ALLOWED_RATE}x limit` };
-      if (stopReasons.windowBlurred) return { level: "stopped", text: "Browser window lost focus (clicked outside)" };
-      if (!playerIsPlaying) return { level: "stopped", text: "Video is paused" };
+      if (stopReasons.leaseSuperseded) return { level: "blocked", text: "Another tab took over the watch lease" };
+      if (stopReasons.tabHidden) return { level: "stopped", text: "Browser tab hidden" };
+      if (stopReasons.cameraLost) return { level: "blocked", text: "Camera disconnected" };
+      if (stopReasons.aiBlocked) return { level: "blocked", text: stopReasons.aiBlocked };
+      if (stopReasons.rateViolation) return { level: "blocked", text: `Speed ${currentRate.toFixed(2)}x exceeds ${MAX_ALLOWED_RATE}x cap` };
+      if (stopReasons.windowBlurred) return { level: "stopped", text: "Browser window lost focus" };
+      if (!playerIsPlaying) return { level: "stopped", text: "Video paused" };
       return null;
     }
 
@@ -528,15 +555,17 @@
       const stop = getActiveStopReason();
       if (!stop) {
         recordStrip.className = "record-strip recording";
-        recordStateText.textContent = "● RECORDING VERIFIED PROGRESS — Playing, Tab Visible, Speed OK, Camera Active";
+        recordStateText.textContent = "● RECORDING VERIFIED PROGRESS";
       } else {
         recordStrip.className = `record-strip ${stop.level}`;
-        recordStateText.textContent = `■ STOPPED RECORDING — ${stop.text}`;
+        recordStateText.textContent = `■ NOT RECORDING — ${stop.text}`;
       }
-      document.getElementById("mPlayhead").textContent = `${fmtSec(currentPlayhead)} / ${fmtSec(videoDuration)}`;
       const pct = videoDuration > 0 ? Math.min(100, Math.round((verifiedSecondsTotal / videoDuration) * 100)) : 0;
+      document.getElementById("mPlayhead").textContent = `${fmtSec(currentPlayhead)} / ${fmtSec(videoDuration)}`;
       document.getElementById("mVerified").textContent = `${Math.round(verifiedSecondsTotal)}s (${pct}%)`;
-      document.getElementById("mRate").textContent = `${currentRate.toFixed(2)}x (Max ${MAX_ALLOWED_RATE}x)`;
+      document.getElementById("mRate").textContent = `${currentRate.toFixed(2)}x`;
+      document.getElementById("progressFill").style.width = `${pct}%`;
+      document.getElementById("progressSummaryTxt").textContent = `${pct}% (${Math.round(verifiedSecondsTotal)}s / ${Math.round(videoDuration)}s)`;
     }
 
     function renderBuckets() {
@@ -547,7 +576,7 @@
       for (let i = 0; i < count; i++) {
         const div = document.createElement("div");
         div.className = "bucket" + (verifiedBuckets.has(i) ? " verified" : "") + (i === curIdx ? " current" : "");
-        div.title = `${fmtSec(i * BUCKET_SIZE)} – ${fmtSec(Math.min(videoDuration, (i + 1) * BUCKET_SIZE))} (${verifiedBuckets.has(i) ? "Verified Watched" : "Not Recorded"})`;
+        div.title = `${fmtSec(i * BUCKET_SIZE)}–${fmtSec(Math.min(videoDuration, (i + 1) * BUCKET_SIZE))}`;
         div.textContent = i + 1;
         bucketGrid.appendChild(div);
       }
@@ -580,12 +609,9 @@
       if (checkFn()) return Promise.resolve();
       return new Promise((resolve, reject) => {
         const s = document.createElement("script");
-        s.src = src;
-        s.async = true;
+        s.src = src; s.async = true;
         s.onload = () => {
-          const poll = setInterval(() => {
-            if (checkFn()) { clearInterval(poll); resolve(); }
-          }, 50);
+          const poll = setInterval(() => { if (checkFn()) { clearInterval(poll); resolve(); } }, 50);
           setTimeout(() => { clearInterval(poll); resolve(); }, 6000);
         };
         s.onerror = reject;
@@ -594,37 +620,24 @@
     }
 
     async function mountVideo(sourceStr) {
-      if (activePlayer) {
-        try { activePlayer.destroy(); } catch {}
-        activePlayer = null;
-      }
+      if (activePlayer) { try { activePlayer.destroy(); } catch {} activePlayer = null; }
       const parsed = parseVideoSource(sourceStr);
-      if (!parsed) {
-        alert("Please enter a valid YouTube or Vimeo URL (or pick a preset).");
-        return;
-      }
+      if (!parsed) { alert("Please enter a valid YouTube or Vimeo URL."); return; }
       currentVideoId = `${parsed.provider}-${parsed.id}`;
-      verifiedBuckets.clear();
-      verifiedSecondsTotal = 0;
-      videoDuration = 0;
-      currentPlayhead = 0;
-      lastTickPlayhead = 0;
-      lastTickWallMs = 0;
-      lastHeartbeatWallMs = 0;
-      playerIsPlaying = false;
+      verifiedBuckets.clear(); verifiedSecondsTotal = 0; videoDuration = 0;
+      currentPlayhead = 0; lastTickPlayhead = 0; lastHeartbeatWallMs = 0; playerIsPlaying = false;
       syncServerWatchState();
 
       const mount = document.getElementById("playerMount");
-      mount.innerHTML = "";
-      document.getElementById("providerLabel").textContent = `Provider: ${parsed.provider.toUpperCase()}`;
+      // Keep the pause overlay element inside playerMount
+      Array.from(mount.children).forEach((el) => { if (el !== pauseOverlay) el.remove(); });
+      document.getElementById("providerLabel").textContent = parsed.provider.toUpperCase();
 
       if (parsed.provider === "mp4") {
         const vid = document.createElement("video");
-        vid.controls = true;
-        vid.playsInline = true;
-        vid.crossOrigin = "anonymous";
-        vid.src = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
-        mount.appendChild(vid);
+        vid.controls = true; vid.playsInline = true; vid.crossOrigin = "anonymous";
+        vid.src = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4";
+        mount.prepend(vid);
         vid.addEventListener("loadedmetadata", () => { videoDuration = vid.duration || 0; renderBuckets(); updateRecordBanner(); });
         vid.addEventListener("play", () => onPlayerPlayState(true));
         vid.addEventListener("pause", () => onPlayerPlayState(false));
@@ -641,11 +654,10 @@
           isPlaying: () => !vid.paused && !vid.ended,
           destroy: () => { vid.pause(); vid.src = ""; },
         };
-        logEvent("PLAYER_READY", true, "Direct MP4 loaded");
       } else if (parsed.provider === "youtube") {
         await loadScriptOnce("https://www.youtube.com/iframe_api", () => Boolean(window.YT && window.YT.Player));
         const host = document.createElement("div");
-        mount.appendChild(host);
+        mount.prepend(host);
         const yt = await new Promise((resolve) => {
           const p = new window.YT.Player(host, {
             videoId: parsed.id,
@@ -670,13 +682,12 @@
           isPlaying: () => yt.getPlayerState && yt.getPlayerState() === window.YT.PlayerState.PLAYING,
           destroy: () => yt.destroy(),
         };
-        logEvent("PLAYER_READY", true, `YouTube video ${parsed.id} loaded`);
       } else if (parsed.provider === "vimeo") {
         await loadScriptOnce("https://player.vimeo.com/api/player.js", () => Boolean(window.Vimeo && window.Vimeo.Player));
         const iframe = document.createElement("iframe");
         iframe.src = `https://player.vimeo.com/video/${parsed.id}?dnt=1`;
         iframe.allow = "autoplay; fullscreen; picture-in-picture";
-        mount.appendChild(iframe);
+        mount.prepend(iframe);
         const vp = new window.Vimeo.Player(iframe);
         let vmTime = 0, vmDur = 0, vmRate = 1, vmPlaying = false;
         vp.getDuration().then((d) => { vmDur = d || 0; videoDuration = vmDur; renderBuckets(); updateRecordBanner(); }).catch(() => {});
@@ -697,7 +708,6 @@
           isPlaying: () => vmPlaying,
           destroy: () => vp.destroy().catch(() => {}),
         };
-        logEvent("PLAYER_READY", true, `Vimeo video ${parsed.id} loaded`);
       }
       updateRecordBanner();
     }
@@ -705,12 +715,17 @@
     function onPlayerPlayState(playing) {
       playerIsPlaying = playing;
       if (playing) {
+        stopReasons.windowBlurred = false;
+        hidePauseOverlay();
         claimTabLease();
         lastTickPlayhead = activePlayer ? activePlayer.getTime() : currentPlayhead;
-        lastTickWallMs = Date.now();
-        addAuditRow("PLAY", lastTickPlayhead, lastTickPlayhead, currentRate, "RECORDED", "Playback started — recording eligible");
+        lastHeartbeatWallMs = Date.now();
+        lastClientHeartbeatPerfMs = performance.now();
+        addAuditRow("PLAY", lastTickPlayhead, lastTickPlayhead, currentRate, "RECORDED", "Playback started");
+        // Immediately verify when playback starts
+        runCheck();
       } else {
-        addAuditRow("PAUSE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Video paused by user or guard");
+        addAuditRow("PAUSE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Video paused");
       }
       updateRecordBanner();
     }
@@ -718,27 +733,20 @@
     function onRateChanged(rate) {
       currentRate = Number(rate || 1);
       stopReasons.rateViolation = currentRate > MAX_ALLOWED_RATE;
-      if (stopReasons.rateViolation) {
-        addAuditRow("RATE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `Speed ${currentRate.toFixed(2)}x exceeds ${MAX_ALLOWED_RATE}x cap`);
-      } else {
-        addAuditRow("RATE", currentPlayhead, currentPlayhead, currentRate, "RECORDED", `Playback speed set to ${currentRate.toFixed(2)}x (within cap)`);
-      }
       updateRecordBanner();
     }
 
     function onSeeked(newSec) {
       const jump = newSec - lastTickPlayhead;
       if (jump > 4.0) {
-        addAuditRow("SEEK", lastTickPlayhead, newSec, currentRate, "SKIPPED", `Forward jump +${jump.toFixed(1)}s rejected (unverified gap preserved)`);
+        addAuditRow("SEEK", lastTickPlayhead, newSec, currentRate, "SKIPPED", `Forward jump +${jump.toFixed(1)}s ignored`);
       }
       lastTickPlayhead = newSec;
-      lastTickWallMs = Date.now();
       currentPlayhead = newSec;
       renderBuckets();
       updateRecordBanner();
     }
 
-    // 1-second playhead watcher + 5-second REAL Server Watch Heartbeat (Phase 3)
     setInterval(() => {
       if (!activePlayer) return;
       const t = activePlayer.getTime();
@@ -748,21 +756,134 @@
       currentRate = activePlayer.getRate();
       stopReasons.rateViolation = currentRate > MAX_ALLOWED_RATE;
       playerIsPlaying = activePlayer.isPlaying();
-
       const now = Date.now();
-      const stop = getActiveStopReason();
-
-      if (!stop && now - lastHeartbeatWallMs >= HEARTBEAT_MS) {
+      if (!getActiveStopReason() && now - lastHeartbeatWallMs >= HEARTBEAT_MS) {
         lastHeartbeatWallMs = now;
         sendServerHeartbeat();
       }
       lastTickPlayhead = t;
-      lastTickWallMs = now;
       renderBuckets();
       updateRecordBanner();
     }, 1000);
 
-    /* ---------------- Camera & Phase 2 Forensics ---------------- */
+    /* ---------------- Anomaly Classification & Rich Camera Overlay ---------------- */
+    function extractAnomalies(res) {
+      const list = [];
+      if (!res) return list;
+      if (res.face_count === 0 || res.status === "NO_FACE") {
+        list.push({ code: "NO_FACE", label: "NO PERSON DETECTED", color: "#ef4444" });
+      }
+      if (res.face_count > 1 || res.status === "MULTIPLE_FACES") {
+        list.push({ code: "MULTIPLE_FACES", label: `MULTIPLE FACES (${res.face_count})`, color: "#ef4444" });
+      }
+      const dmVerdict = res.decision_meta?.final_verdict;
+      const isDegradedAbstain = dmVerdict === "UNVERIFIED_DEGRADED" || dmVerdict === "ABSTAIN_UNCERTAIN";
+      const cnnScore = res.liveness_score ?? 0;
+
+      if (!isDegradedAbstain && (res.is_live === false || res.status === "SPOOF_DETECTED") && cnnScore >= 0.65) {
+        consecutiveSpoofCount++;
+        if (cnnScore >= 0.85 || consecutiveSpoofCount >= 2) {
+          list.push({ code: "SPOOF_DETECTED", label: "SPOOF DETECTED (Photo / Screen)", color: "#ef4444" });
+        }
+      } else {
+        consecutiveSpoofCount = 0;
+      }
+      if (res.identity_matched === false || res.status === "IDENTITY_MISMATCH") {
+        list.push({ code: "IDENTITY_MISMATCH", label: "IDENTITY MISMATCH", color: "#ef4444" });
+      }
+      if (res.head_pose_warning) {
+        list.push({ code: "HEAD_TURN", label: `HEAD TURNED (${res.head_pose_warning})`, color: "#f59e0b" });
+      }
+      if (res.blink_score != null && res.blink_score >= 0.55) {
+        list.push({ code: "EYES_CLOSED", label: `EYES CLOSED (${Math.round(res.blink_score * 100)}%)`, color: "#f59e0b" });
+      } else if (res.eye_gaze_warning || res.status === "LOOKING_AWAY") {
+        list.push({ code: "LOOKING_AWAY", label: res.eye_gaze_warning || "LOOKING AWAY", color: "#f59e0b" });
+      }
+      if (res.temporal_signals?.identity_step_swap_suspected) {
+        list.push({ code: "FACE_SWAP", label: "SUDDEN FACE SWAP", color: "#ef4444" });
+      }
+      if (!list.length && !res.verified && !isDegradedAbstain && res.status !== "SPOOF_DETECTED") {
+        list.push({ code: res.status || "ANOMALY", label: res.status || "VERIFICATION FAILED", color: "#ef4444" });
+      }
+      return list;
+    }
+
+    function drawOverlay(res, anomalies) {
+      const rect = camVideo.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      camOverlay.width = rect.width;
+      camOverlay.height = rect.height;
+      const ctx = camOverlay.getContext("2d");
+      ctx.clearRect(0, 0, camOverlay.width, camOverlay.height);
+
+      // No person detected -> full-frame red tint + clear center alert
+      if (!res || res.face_count === 0 || !res.bbox) {
+        ctx.fillStyle = "rgba(239, 68, 68, 0.30)";
+        ctx.fillRect(0, 0, camOverlay.width, camOverlay.height);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.fillRect(camOverlay.width / 2 - 125, camOverlay.height / 2 - 22, 250, 44);
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(camOverlay.width / 2 - 125, camOverlay.height / 2 - 22, 250, 44);
+        ctx.fillStyle = "#fecaca";
+        ctx.font = "bold 14px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText("NO PERSON DETECTED", camOverlay.width / 2, camOverlay.height / 2 + 5);
+        return;
+      }
+
+      // Draw face bounding box (mirrored horizontally to match CSS scaleX(-1))
+      const [nx, ny, nw, nh] = res.bbox;
+      const x = (1 - nx - nw) * camOverlay.width;
+      const y = ny * camOverlay.height;
+      const w = nw * camOverlay.width;
+      const h = nh * camOverlay.height;
+      const hasAnomaly = anomalies.length > 0;
+      const boxColor = !hasAnomaly ? "#10b981" : (anomalies[0].color || "#ef4444");
+
+      ctx.strokeStyle = boxColor;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x, y, w, h);
+
+      // Top-left stacked badges for EVERY active spoof/anomaly (or VERIFIED)
+      ctx.textAlign = "left";
+      ctx.font = "bold 12px system-ui";
+      let badgeY = 10;
+      if (!hasAnomaly) {
+        const idTxt = res.similarity_score != null ? ` · ID ${(res.similarity_score * 100).toFixed(0)}%` : "";
+        const txt = `VERIFIED · LIVE${idTxt}`;
+        const tw = ctx.measureText(txt).width + 16;
+        ctx.fillStyle = "rgba(16, 185, 129, 0.92)";
+        ctx.fillRect(10, badgeY, tw, 24);
+        ctx.fillStyle = "#052e16";
+        ctx.fillText(txt, 18, badgeY + 16);
+      } else {
+        for (const a of anomalies) {
+          const tw = ctx.measureText(a.label).width + 16;
+          ctx.fillStyle = a.color === "#f59e0b" ? "rgba(245, 158, 11, 0.95)" : "rgba(239, 68, 68, 0.95)";
+          ctx.fillRect(10, badgeY, tw, 24);
+          ctx.fillStyle = a.color === "#f59e0b" ? "#1e1b4b" : "#ffffff";
+          ctx.fillText(a.label, 18, badgeY + 16);
+          badgeY += 28;
+        }
+      }
+    }
+
+    function showPauseOverlay(title, desc) {
+      pausedByAnomaly = true;
+      activePlayer?.pause();
+      document.getElementById("pauseOverlayTitle").textContent = title;
+      document.getElementById("pauseOverlayDesc").textContent = desc;
+      pauseOverlay.classList.add("open");
+      updateRecordBanner();
+    }
+
+    function hidePauseOverlay() {
+      pausedByAnomaly = false;
+      pauseOverlay.classList.remove("open");
+    }
+
+    /* ---------------- Camera & Verification ---------------- */
     function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
     function captureCamB64() {
@@ -804,42 +925,6 @@
       camVideo.requestVideoFrameCallback(onFrame);
     }
 
-    function drawOverlay(res) {
-      const rect = camVideo.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      camOverlay.width = rect.width;
-      camOverlay.height = rect.height;
-      const ctx = camOverlay.getContext("2d");
-      ctx.clearRect(0, 0, camOverlay.width, camOverlay.height);
-      if (!res || res.face_count === 0 || !res.bbox) {
-        ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
-        ctx.fillRect(0, 0, camOverlay.width, camOverlay.height);
-        ctx.fillStyle = "#fecaca";
-        ctx.font = "bold 14px system-ui";
-        ctx.textAlign = "center";
-        ctx.fillText("NO FACE DETECTED", camOverlay.width / 2, camOverlay.height / 2);
-        return;
-      }
-      const [nx, ny, nw, nh] = res.bbox;
-      const x = (1 - nx - nw) * camOverlay.width;
-      const y = ny * camOverlay.height;
-      const w = nw * camOverlay.width;
-      const h = nh * camOverlay.height;
-      const color = res.verified ? "#10b981" : "#ef4444";
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(x, y, w, h);
-      const yawStr = res.pose_3d ? `Yaw ${res.pose_3d.yaw_deg >= 0 ? "+" : ""}${res.pose_3d.yaw_deg}°` : "";
-      const idTxt = res.similarity_score != null ? `ID ${(res.similarity_score * 100).toFixed(0)}%` : "No ID";
-      const label = `${res.status} | ${yawStr} | ${idTxt}`;
-      ctx.font = "bold 11px system-ui";
-      const tw = ctx.measureText(label).width + 10;
-      ctx.fillStyle = color;
-      ctx.fillRect(x, Math.max(0, y - 20), tw, 18);
-      ctx.fillStyle = "#fff";
-      ctx.fillText(label, x + 5, Math.max(13, y - 7));
-    }
-
     async function startCamera(isReconnect = false) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
@@ -849,21 +934,17 @@
         if (track) {
           const settings = track.getSettings ? track.getSettings() : {};
           activeTrackMeta = {
-            label: track.label || "",
-            device_id: settings.deviceId || "",
-            group_id: settings.groupId || "",
-            frame_interval_std_ms: computeFrameStdMs(),
-            track_reconnected: isReconnect,
+            label: track.label || "", device_id: settings.deviceId || "", group_id: settings.groupId || "",
+            frame_interval_std_ms: computeFrameStdMs(), track_reconnected: isReconnect,
           };
           track.onended = () => handleCameraDrop("Camera track ended");
           track.onmute = () => handleCameraDrop("Camera track muted");
           track.onunmute = () => {
             if (cameraLostTimer) { clearTimeout(cameraLostTimer); cameraLostTimer = null; }
             stopReasons.cameraLost = false;
-            logEvent("CAMERA_RESTORED", true, track.label);
             updateRecordBanner();
           };
-          logEvent(isReconnect ? "CAMERA_RECONNECTED" : "CAMERA_READY", true, track.label || "Default webcam");
+          logEvent("CAMERA_READY", true, track.label || "Webcam active");
         }
         startFrameTimingProbe();
       } catch (e) {
@@ -878,135 +959,65 @@
       if (cameraLostTimer) clearTimeout(cameraLostTimer);
       cameraLostTimer = setTimeout(() => {
         stopReasons.cameraLost = true;
-        activePlayer?.pause();
-        addAuditRow("CAMERA", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Camera unavailable for >5s");
-        updateRecordBanner();
-        if (!modalMode) {
-          openModal("camera_lost", "Playback Paused — Camera Disconnected", "Camera was unavailable for >5s. Reconnect your camera and re-verify.");
-        }
-      }, 5000);
-    }
-
-    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-      navigator.mediaDevices.addEventListener("devicechange", () => {
-        logEvent("DEVICE_CHANGE", false, "Media device list changed — checking hot-swap");
-        startCamera(true);
-      });
-    }
-
-    function setPill(id, label, state) {
-      const el = document.getElementById(id);
-      el.textContent = label;
-      el.className = `pill ${state}`;
-    }
-
-    async function runReadinessCheck() {
-      challengeBanner.className = "banner info";
-      challengeBanner.textContent = "Running 3-second Camera Readiness Check — look naturally at the screen...";
-      const frames = await captureBurst(3, 500);
-      if (!frames.length) return;
-      const r = await fetch("/api/v1/readiness", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ frames_base64: frames, camera_meta: activeTrackMeta }),
-      });
-      const data = await r.json();
-      const c = data.checks || {};
-      setPill("pFace", `Single Face: ${c.single_face ? "OK" : "FAIL"}`, c.single_face ? "ok" : "err");
-      setPill("pFrame", `Framing: ${c.framing_ok ? "OK" : "ADJUST"}`, c.framing_ok ? "ok" : "warn");
-      setPill("pLight", `Lighting: ${c.lighting_ok ? "OK" : "ADJUST"}`, c.lighting_ok ? "ok" : "warn");
-      setPill("pSharp", `Sharpness: ${c.sharpness_ok ? "OK" : "BLURRY"}`, c.sharpness_ok ? "ok" : "warn");
-      setPill("pLive", `Live Feed: ${c.live_feed_ok ? "OK" : "FROZEN"}`, c.live_feed_ok ? "ok" : "err");
-      setPill("pVcam", `Virtual Cam: ${c.virtual_camera_detected ? "DETECTED" : "NONE"}`, c.virtual_camera_detected ? "warn" : "ok");
-      challengeBanner.className = data.ready ? "banner info" : "banner warn";
-      challengeBanner.textContent = data.ready ? "Camera Readiness PASSED! Baseline captured." : `Camera Readiness Issues: ${(data.issues || []).join(", ")}`;
-      logEvent(data.ready ? "READINESS_OK" : "READINESS_WARN", data.ready, (data.issues || []).join(", ") || "All checks passed");
+        showPauseOverlay("Video Paused — Camera Disconnected", "Reconnect your camera and click Verify & Resume.");
+      }, 3000);
     }
 
     function renderTelemetry(res) {
-      drawOverlay(res);
-      const cnnScore = res.liveness_score != null ? `CNN ${res.liveness_score.toFixed(2)}` : "";
+      const anomalies = extractAnomalies(res);
+      drawOverlay(res, anomalies);
+
+      const cnnScore = res.liveness_score != null ? ` (CNN ${res.liveness_score.toFixed(2)})` : "";
       document.getElementById("mLive").textContent =
-        `${res.face_count} face(s) · ${res.is_live === true ? "Live" : res.is_live === false ? "Spoof" : "—"} (${cnnScore})`;
+        `${res.face_count} face · ${res.is_live === true ? "Live" : res.is_live === false ? "Spoof" : "—"}${cnnScore}`;
 
-      const stepTxt = res.temporal_signals && res.temporal_signals.identity_step_similarity != null
-        ? ` | Step ${(res.temporal_signals.identity_step_similarity * 100).toFixed(0)}%${res.temporal_signals.identity_step_swap_suspected ? " SWAP!" : ""}`
-        : "";
       document.getElementById("mId").textContent =
-        res.identity_matched === true
-          ? `Match ${(res.similarity_score * 100).toFixed(0)}%${stepTxt}`
-          : res.identity_matched === false
-            ? `Mismatch ${(res.similarity_score * 100).toFixed(0)}%${stepTxt}`
-            : "Not enrolled";
+        res.identity_matched === true ? `Match ${(res.similarity_score * 100).toFixed(0)}%`
+        : res.identity_matched === false ? `Mismatch ${(res.similarity_score * 100).toFixed(0)}%`
+        : "Not enrolled";
 
-      document.getElementById("mPose").textContent = res.pose_3d
-        ? `Y:${res.pose_3d.yaw_deg}° P:${res.pose_3d.pitch_deg}° R:${res.pose_3d.roll_deg}°`
-        : (res.head_pose_warning || "—");
+      document.getElementById("mPose").textContent = res.head_pose_warning
+        ? res.head_pose_warning
+        : res.pose_3d ? `Y:${res.pose_3d.yaw_deg}° P:${res.pose_3d.pitch_deg}°` : "Centered / N/A";
 
-      const q = res.quality_metrics;
-      const eyeTxt = res.eye_gaze_warning || "Eyes OK";
-      document.getElementById("mQual").textContent = q
-        ? `${eyeTxt} · Blur ${q.laplacian_blur} · Luma ${q.face_luma_mean}`
-        : eyeTxt;
+      document.getElementById("mQual").textContent =
+        (res.blink_score >= 0.55) ? `Eyes Closed (${Math.round(res.blink_score * 100)}%)`
+        : (res.eye_gaze_warning || "Eyes OK");
 
       if (res.burst_motion) {
         const b = res.burst_motion;
-        const ch = b.challenge_direction ? ` | ${b.challenge_direction.toUpperCase()}: ${b.challenge_passed ? "PASS" : "FAIL"}` : "";
-        document.getElementById("mBurst").textContent =
-          `${b.live_motion_verified ? "LIVE" : "FAIL"} · Diff ${b.mean_pixel_diff} · YawΔ ${b.yaw_span_deg}°${ch}`;
+        document.getElementById("mBurst").textContent = `${b.live_motion_verified ? "LIVE" : "FAIL"} · Diff ${b.mean_pixel_diff}`;
       }
-
       if (res.temporal_signals) {
         const ts = res.temporal_signals;
-        const scenePct = ts.scene_correlation != null ? `${Math.round(ts.scene_correlation * 100)}%` : "—";
-        const loopTxt = ts.replay_loop_detected ? "LOOP!" : "OK";
-        document.getElementById("mTemporal").textContent = `Replay:${loopTxt} · Scene:${scenePct} · Esc:${ts.recommended_escalation}`;
+        document.getElementById("mTemporal").textContent = `Replay:${ts.replay_loop_detected ? "LOOP!" : "OK"} · Esc:${ts.recommended_escalation}`;
         camRiskBadge.textContent = `Cam Risk: ${ts.camera_risk_level}`;
         camRiskBadge.className = `badge ${ts.camera_risk_level === "LOW" ? "ok" : ts.camera_risk_level === "ELEVATED" ? "warn" : "err"}`;
       }
-
       if (res.decision_meta) {
         const dm = res.decision_meta;
-        const strikeTxt = dm.is_punitive ? "STRIKE" : "0 strikes";
-        const credTxt = dm.grant_watch_credit ? "Credit ON" : "Credit PAUSED";
-        document.getElementById("mFairBrain").textContent =
-          `${dm.final_verdict} (${strikeTxt} · ${credTxt}) · α=${dm.adaptive_alpha}`;
-        document.getElementById("mCausal").textContent =
-          `${dm.causal_root_cause}${dm.confounder_explained_ratio > 0 ? ` (${Math.round(dm.confounder_explained_ratio * 100)}%)` : ""} · ${dm.stratum}`;
+        document.getElementById("mFairBrain").textContent = `${dm.final_verdict} (${dm.is_punitive ? "STRIKE" : "0 strikes"})`;
+        document.getElementById("mCausal").textContent = `${dm.causal_root_cause} · ${dm.stratum}`;
+      }
 
-        const gEl = document.getElementById("fairGuidanceBanner");
-        if (dm.final_verdict === "UNVERIFIED_DEGRADED" || dm.final_verdict === "ABSTAIN_UNCERTAIN") {
-          gEl.className = "banner warn";
-          gEl.textContent = `Fair AI Brain (${dm.final_verdict} — Non-Punitive): ${dm.guidance_message}`;
-        } else if (dm.final_verdict === "VERIFIED") {
-          gEl.className = "banner info";
-          gEl.textContent = `Fair AI Brain: ${dm.guidance_message} | Set=${JSON.stringify(dm.conformal_set)}`;
-        } else {
-          gEl.className = "banner warn";
-          gEl.textContent = `Fair AI Brain (${dm.final_verdict}): ${dm.guidance_message}`;
-        }
+      if (anomalies.length > 0) {
+        const summary = anomalies.map((a) => a.label).join(" + ");
+        statusBadge.textContent = anomalies[0].label;
+        statusBadge.className = "badge err";
+        stopReasons.aiBlocked = summary;
+        logEvent(anomalies[0].code, false, summary);
 
-        statusBadge.textContent = dm.final_verdict;
-        statusBadge.className = `badge ${dm.final_verdict === "VERIFIED" ? "ok" : dm.is_punitive ? "err" : "warn"}`;
-        logEvent(dm.final_verdict, dm.grant_watch_credit, dm.guidance_message);
-
-        if (dm.grant_watch_credit) {
-          stopReasons.aiBlocked = null;
-        } else {
-          stopReasons.aiBlocked = dm.final_verdict;
-          addAuditRow("FAIR_AI", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `${dm.final_verdict} (${strikeTxt}): ${dm.guidance_message}`);
+        if (document.getElementById("pauseAnomalyToggle").checked && playerIsPlaying) {
+          addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "STOPPED", summary);
+          showPauseOverlay(`Video Paused — ${anomalies[0].label}`, res.reason || summary);
         }
       } else {
-        statusBadge.textContent = res.status;
-        statusBadge.className = `badge ${res.verified ? "ok" : "err"}`;
-        logEvent(res.status, res.verified, res.reason);
-        if (res.verified) {
-          stopReasons.aiBlocked = null;
-        } else {
-          stopReasons.aiBlocked = res.status;
-          addAuditRow("AI_CHECK", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `AI check failed: ${res.status} (${res.reason})`);
-        }
+        statusBadge.textContent = "Verified";
+        statusBadge.className = "badge ok";
+        stopReasons.aiBlocked = null;
+        logEvent("VERIFIED", true, "Face, liveness & attention OK");
       }
+
       updateRecordBanner();
       activeTrackMeta.track_reconnected = false;
       refreshAuditTree();
@@ -1016,16 +1027,15 @@
       const b64 = captureCamB64();
       if (!b64) return alert("Camera not ready yet");
       const r = await fetch("/api/v1/extract-embedding", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image_base64: b64 }),
       });
       const data = await r.json();
       if (data.ok) {
         refEmbedding = data.embedding;
         document.getElementById("refPhotoImg").src = b64;
-        document.getElementById("refStatusText").textContent = "Enrolled (128-d)";
-        statusBadge.textContent = "Enrolled (128-d SFace)";
+        document.getElementById("refStatusText").textContent = "Enrolled (128-d face ID active)";
+        statusBadge.textContent = "Enrolled";
         statusBadge.className = "badge ok";
         logEvent("ENROLLED", true, "128-d SFace reference stored");
       } else {
@@ -1040,14 +1050,14 @@
       checking = true;
       try {
         const r = await fetch("/api/v1/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             image_base64: b64,
             reference_embedding: refEmbedding,
             check_liveness: true,
             check_identity: Boolean(refEmbedding),
             check_gaze_pose: true,
+            strict_gaze_pose: true,
             liveness_mode: "passive",
             session_id: sessionId,
             camera_meta: activeTrackMeta,
@@ -1055,9 +1065,6 @@
         });
         const res = await r.json();
         renderTelemetry(res);
-        if (res.status === "NO_FACE" && document.getElementById("pauseNoFaceToggle").checked && playerIsPlaying && !modalMode) {
-          openModal("no_face", "Playback Paused — No Face Detected", "Return to the camera and click Verify & Resume.");
-        }
         return res;
       } finally {
         checking = false;
@@ -1068,23 +1075,17 @@
       if (checking) return null;
       checking = true;
       try {
-        challengeBanner.className = challengeDirection ? "banner warn" : "banner info";
+        challengeBanner.className = "banner info";
         challengeBanner.textContent = challengeDirection
-          ? `3D Challenge: Slowly turn your head slightly ${challengeDirection.toUpperCase()} now (capturing 5 frames)...`
-          : "Capturing 5-frame server motion burst (1.5s)...";
+          ? `3D Challenge: Turn head ${challengeDirection.toUpperCase()} now...`
+          : "Capturing 5-frame motion burst...";
         const frames = await captureBurst(5, 300);
         const r = await fetch("/api/v1/verify-burst", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            frames_base64: frames,
-            reference_embedding: refEmbedding,
-            check_liveness: true,
-            check_identity: Boolean(refEmbedding),
-            check_gaze_pose: true,
-            session_id: sessionId,
-            challenge_direction: challengeDirection,
-            camera_meta: activeTrackMeta,
+            frames_base64: frames, reference_embedding: refEmbedding,
+            check_liveness: true, check_identity: Boolean(refEmbedding), check_gaze_pose: true,
+            session_id: sessionId, challenge_direction: challengeDirection, camera_meta: activeTrackMeta,
           }),
         });
         const res = await r.json();
@@ -1097,38 +1098,33 @@
       }
     }
 
-    function openModal(mode, title, desc) {
-      modalMode = mode;
-      activePlayer?.pause();
-      document.getElementById("modalTitle").textContent = title;
-      document.getElementById("modalDesc").textContent = desc;
-      document.getElementById("modalAlert").style.display = "none";
-      document.getElementById("modalBackdrop").classList.add("open");
-      updateRecordBanner();
-    }
-
-    function closeModal() {
-      modalMode = null;
-      stopReasons.tabHidden = false;
-      stopReasons.aiBlocked = null;
-      document.getElementById("modalBackdrop").classList.remove("open");
-      activePlayer?.play();
-      updateRecordBanner();
+    async function runReadinessCheck() {
+      challengeBanner.className = "banner info";
+      challengeBanner.textContent = "Running 3-second Camera Readiness Check...";
+      const frames = await captureBurst(3, 500);
+      if (!frames.length) return;
+      const r = await fetch("/api/v1/readiness", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frames_base64: frames, camera_meta: activeTrackMeta }),
+      });
+      const data = await r.json();
+      const c = data.checks || {};
+      const setP = (id, lbl, state) => { const el = document.getElementById(id); el.textContent = lbl; el.className = `pill ${state}`; };
+      setP("pFace", `Single Face: ${c.single_face ? "OK" : "FAIL"}`, c.single_face ? "ok" : "err");
+      setP("pFrame", `Framing: ${c.framing_ok ? "OK" : "ADJUST"}`, c.framing_ok ? "ok" : "warn");
+      setP("pLight", `Lighting: ${c.lighting_ok ? "OK" : "ADJUST"}`, c.lighting_ok ? "ok" : "warn");
+      setP("pSharp", `Sharpness: ${c.sharpness_ok ? "OK" : "BLURRY"}`, c.sharpness_ok ? "ok" : "warn");
+      setP("pLive", `Live Feed: ${c.live_feed_ok ? "OK" : "FROZEN"}`, c.live_feed_ok ? "ok" : "err");
+      setP("pVcam", `Virtual Cam: ${c.virtual_camera_detected ? "DETECTED" : "NONE"}`, c.virtual_camera_detected ? "warn" : "ok");
+      challengeBanner.className = data.ready ? "banner info" : "banner warn";
+      challengeBanner.textContent = data.ready ? "Camera Readiness PASSED!" : `Issues: ${(data.issues || []).join(", ")}`;
     }
 
     // Event wiring
-    document.getElementById("presetSelect").onchange = (e) => {
-      document.getElementById("videoUrlInput").value = e.target.value;
-      mountVideo(e.target.value);
-    };
+    document.getElementById("presetSelect").onchange = (e) => { document.getElementById("videoUrlInput").value = e.target.value; mountVideo(e.target.value); };
     document.getElementById("loadVideoBtn").onclick = () => mountVideo(document.getElementById("videoUrlInput").value);
     document.getElementById("claimLeaseBtn").onclick = claimTabLease;
-    document.getElementById("resumePosBtn").onclick = () => {
-      if (activePlayer && savedResumePosition > 0) {
-        activePlayer.seekTo?.(savedResumePosition);
-        logEvent("RESUMED", true, `Resumed at ${fmtSec(savedResumePosition)} from server ledger`);
-      }
-    };
+    document.getElementById("resumePosBtn").onclick = () => { if (activePlayer && savedResumePosition > 0) activePlayer.seekTo?.(savedResumePosition); };
     document.getElementById("simSpeedBtn").onclick = () => sendServerHeartbeat({ playback_rate: 2.5 });
     document.getElementById("simClockBtn").onclick = () => sendServerHeartbeat({ client_wall_delta_ms: 45000 });
     document.getElementById("simStaleLeaseBtn").onclick = () => sendServerHeartbeat({ lease_epoch: Math.max(1, serverLeaseEpoch - 1) });
@@ -1137,184 +1133,115 @@
     document.getElementById("checkBtn").onclick = runCheck;
     document.getElementById("burstBtn").onclick = () => runBurst(null);
     document.getElementById("headTurnBtn").onclick = () => runBurst(Math.random() < 0.5 ? "left" : "right");
-    document.getElementById("resetSessionBtn").onclick = async () => {
-      await fetch("/api/v1/session/reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId }),
-      });
-      await fetch("/api/v1/watch/reset", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: SANDBOX_USER_ID, video_id: currentVideoId }),
-      });
-      sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
-      verifiedBuckets.clear();
-      verifiedSecondsTotal = 0;
-      stopReasons.aiBlocked = null;
-      document.getElementById("resumePosBtn").style.display = "none";
-      auditTableBody.innerHTML = '<tr><td colspan="5" style="color:var(--sub);">Session &amp; server ledger reset — press Play to start recording...</td></tr>';
-      renderBuckets();
-      updateRecordBanner();
-      logEvent("SESSION_RESET", true, `New session ${sessionId}`);
+
+    document.getElementById("overlayVerifyResumeBtn").onclick = async () => {
+      const res = await runCheck();
+      if (res && extractAnomalies(res).length === 0) {
+        hidePauseOverlay();
+        activePlayer?.play();
+      }
     };
 
-    document.getElementById("modalActionBtn").onclick = async () => {
-      if (modalMode === "tab") { closeModal(); return; }
-      const res = await runBurst(null);
-      if (res && res.verified) {
-        closeModal();
-      } else {
-        const el = document.getElementById("modalAlert");
-        el.textContent = res ? `${res.status}: ${res.reason}` : "Camera not ready";
-        el.style.display = "block";
-      }
+    document.getElementById("resetSessionBtn").onclick = async () => {
+      await fetch("/api/v1/session/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId }) });
+      await fetch("/api/v1/watch/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: SANDBOX_USER_ID, video_id: currentVideoId }) });
+      sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
+      verifiedBuckets.clear(); verifiedSecondsTotal = 0; stopReasons.aiBlocked = null;
+      hidePauseOverlay();
+      document.getElementById("resumePosBtn").style.display = "none";
+      auditTableBody.innerHTML = '<tr><td colspan="5" class="sub-txt">Progress reset — press Play to record...</td></tr>';
+      renderBuckets(); updateRecordBanner();
     };
 
     document.addEventListener("visibilitychange", () => {
       stopReasons.tabHidden = document.hidden;
       if (document.hidden && playerIsPlaying) {
-        addAuditRow("TAB", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Browser tab hidden / switched away");
-        logEvent("TAB_HIDDEN", false, "Tab switched — playback paused");
-        openModal("tab", "Playback Paused — Tab Switched", "You navigated away from the classroom tab. Playback and progress recording were stopped.");
+        addAuditRow("TAB", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Tab switched away");
+        showPauseOverlay("Video Paused — Tab Switched", "Stay on this tab and click Verify & Resume.");
       }
       updateRecordBanner();
     });
+
+    function isFocusInsideVideoPlayer() {
+      const el = document.activeElement;
+      const mount = document.getElementById("playerMount");
+      return Boolean(el && mount && mount.contains(el) && el.tagName === "IFRAME");
+    }
 
     window.addEventListener("blur", () => {
-      stopReasons.windowBlurred = true;
-      if (playerIsPlaying) {
-        addAuditRow("FOCUS", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Browser window lost focus (clicked another app/monitor)");
-      }
-      updateRecordBanner();
+      setTimeout(() => {
+        stopReasons.windowBlurred = !isFocusInsideVideoPlayer();
+        updateRecordBanner();
+      }, 0);
     });
-    window.addEventListener("focus", () => {
-      stopReasons.windowBlurred = false;
-      updateRecordBanner();
-    });
+    window.addEventListener("focus", () => { stopReasons.windowBlurred = false; updateRecordBanner(); });
+    document.addEventListener("pointerdown", () => { stopReasons.windowBlurred = false; updateRecordBanner(); });
 
-    // Phase 5: RedactableAudit-Log & ProctorRedBench UI wiring
+    // Phase 5 Audit & RedBench
     let lastExportedProof = null;
-
     async function refreshAuditTree() {
       try {
         const r = await fetch(`/api/v1/audit/tree?session_id=${encodeURIComponent(sessionId)}`);
         if (!r.ok) return;
         const data = await r.json();
-        document.getElementById("mMerkleRoot").textContent = data.merkle_root ? data.merkle_root.slice(0, 24) + "…" : "—";
+        document.getElementById("mMerkleRoot").textContent = data.merkle_root ? data.merkle_root.slice(0, 20) + "…" : "—";
         document.getElementById("mMerkleCounts").textContent = `${data.tree_size} / ${data.flagged_count} / ${data.purged_count}`;
-        if (data.tree_size > 0) {
-          const inp = document.getElementById("proofLeafIdx");
-          inp.max = String(data.tree_size - 1);
-          // Default selector to most recent flagged leaf if present
-          const flagged = (data.windows || []).filter((w) => w.is_flagged && !w.key_purged);
-          if (flagged.length && Number(inp.value) === 0) {
-            inp.value = String(flagged[flagged.length - 1].index);
-          }
-        }
       } catch {}
     }
-
     document.getElementById("refreshAuditBtn").onclick = refreshAuditTree;
-
     document.getElementById("purgeBenignBtn").onclick = async () => {
-      const r = await fetch("/api/v1/audit/purge-benign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId }),
-      });
+      const r = await fetch("/api/v1/audit/purge-benign", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId }) });
       const data = await r.json();
-      document.getElementById("merkleProofBox").textContent =
-        `GDPR Cryptographic Erasure complete: purged_now=${data.purged_now}, total_purged=${data.total_purged}, flagged_retained=${data.flagged_retained}.\nMerkle root unchanged: ${data.merkle_root}`;
-      logEvent("GDPR_PURGE", true, `Purged ${data.purged_now} benign window keys`);
+      document.getElementById("merkleProofBox").textContent = `Purged ${data.purged_now} benign keys. Root: ${data.merkle_root}`;
       refreshAuditTree();
     };
-
     document.getElementById("exportProofBtn").onclick = async () => {
       const idx = Number(document.getElementById("proofLeafIdx").value || 0);
       const badge = document.getElementById("proofVerifyBadge");
-      const box = document.getElementById("merkleProofBox");
       const r = await fetch(`/api/v1/audit/proof?session_id=${encodeURIComponent(sessionId)}&leaf_index=${idx}`);
-      if (r.status === 410) {
-        const err = await r.json();
-        badge.textContent = "KEY PURGED (GDPR 410)";
-        badge.className = "badge warn";
-        box.textContent = `Leaf #${idx} cannot be decrypted: ${err.detail}`;
-        lastExportedProof = null;
-        document.getElementById("tamperProofBtn").disabled = true;
-        return;
-      }
-      if (!r.ok) {
-        const err = await r.json();
-        badge.textContent = `Error ${r.status}`;
-        badge.className = "badge err";
-        box.textContent = err.detail || "Failed to export proof";
-        return;
-      }
-      const bundle = await r.json();
-      lastExportedProof = bundle;
+      if (!r.ok) { badge.textContent = `Error ${r.status}`; badge.className = "badge warn"; return; }
+      const bundle = await r.json(); lastExportedProof = bundle;
       document.getElementById("tamperProofBtn").disabled = false;
-      const vr = await fetch("/api/v1/audit/verify-proof", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bundle }),
-      });
+      const vr = await fetch("/api/v1/audit/verify-proof", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bundle }) });
       const vdata = await vr.json();
-      badge.textContent = vdata.valid ? `PROOF VALID (depth ${vdata.proof_depth})` : "PROOF INVALID";
+      badge.textContent = vdata.valid ? "PROOF VALID" : "PROOF INVALID";
       badge.className = `badge ${vdata.valid ? "ok" : "err"}`;
-      box.textContent = JSON.stringify({ verify: vdata, proof_bundle: bundle }, null, 2);
+      document.getElementById("merkleProofBox").textContent = JSON.stringify(vdata, null, 2);
     };
-
     document.getElementById("tamperProofBtn").onclick = async () => {
       if (!lastExportedProof) return;
       const tampered = JSON.parse(JSON.stringify(lastExportedProof));
       tampered.window_event.verdict = "FORGED_VERIFIED";
-      const vr = await fetch("/api/v1/audit/verify-proof", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bundle: tampered }),
-      });
+      const vr = await fetch("/api/v1/audit/verify-proof", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bundle: tampered }) });
       const vdata = await vr.json();
       const badge = document.getElementById("proofVerifyBadge");
-      badge.textContent = vdata.valid ? "UNEXPECTED PASS" : "TAMPER DETECTED!";
+      badge.textContent = vdata.valid ? "UNEXPECTED PASS" : "TAMPER DETECTED";
       badge.className = `badge ${vdata.valid ? "warn" : "err"}`;
-      document.getElementById("merkleProofBox").textContent =
-        `Tampered window_event.verdict -> "FORGED_VERIFIED"\nVerifier result:\n${JSON.stringify(vdata, null, 2)}`;
     };
-
     document.getElementById("runRedbenchBtn").onclick = async () => {
       const btn = document.getElementById("runRedbenchBtn");
-      btn.disabled = true;
-      btn.textContent = "Running 15 scenarios…";
+      btn.disabled = true; btn.textContent = "Running…";
       try {
         const r = await fetch("/api/v1/redbench/run", { method: "POST" });
         const data = await r.json();
-        document.getElementById("rbScore").textContent = `${data.passed_count}/${data.total_scenarios} PASSED (${data.total_latency_ms} ms)`;
+        document.getElementById("rbScore").textContent = `${data.passed_count}/${data.total_scenarios} PASSED`;
         document.getElementById("rbRates").textContent = `Block ${data.attack_block_rate_pct}% · False-Alarm ${data.benign_false_alarm_rate_pct}%`;
         const tbody = document.getElementById("redbenchTableBody");
         tbody.innerHTML = "";
         for (const sc of data.scenarios || []) {
           const tr = document.createElement("tr");
-          tr.innerHTML =
-            `<td><b>${sc.id}</b></td>` +
-            `<td>${sc.phase}</td>` +
-            `<td>${sc.name}</td>` +
-            `<td><span class="badge ${sc.passed ? "ok" : "err"}">${sc.passed ? "PASS" : "FAIL"}</span></td>` +
-            `<td style="font-size:11px;color:var(--sub);">${sc.defended_behavior}</td>`;
+          tr.innerHTML = `<td><b>${sc.id}</b></td><td>${sc.phase}</td><td>${sc.name}</td><td><span class="badge ${sc.passed ? "ok" : "err"}">${sc.passed ? "PASS" : "FAIL"}</span></td><td>${sc.defended_behavior}</td>`;
           tbody.appendChild(tr);
         }
-        logEvent("REDBENCH", data.failed_count === 0, `${data.passed_count}/${data.total_scenarios} passed (${data.attack_block_rate_pct}% attack block)`);
-      } catch (e) {
-        logEvent("REDBENCH_ERR", false, String(e));
       } finally {
-        btn.disabled = false;
-        btn.textContent = "Run 15 Adversarial & Fairness Scenarios";
+        btn.disabled = false; btn.textContent = "Run 15 ProctorRedBench Scenarios";
       }
     };
 
+    // Auto-monitor every 2 seconds when enabled
     setInterval(() => {
-      if (document.getElementById("autoPoll").checked && !modalMode) runCheck();
-    }, 3000);
+      if (document.getElementById("autoPoll").checked && !pausedByAnomaly) runCheck();
+    }, 2000);
 
     mountVideo(document.getElementById("videoUrlInput").value);
     startCamera(false);
