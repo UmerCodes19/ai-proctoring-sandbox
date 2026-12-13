@@ -1086,18 +1086,32 @@
           addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "STOPPED", summary);
           showPauseOverlay(`Video Paused — ${blocking[0].label}`, res.reason || summary);
         }
-      } else if (advisories.length > 0) {
-        // Amber advisory indicators only — NEVER pause video or stop watch progress
-        const advSummary = advisories.map((a) => a.label).join(" + ");
-        statusBadge.textContent = `Verified · ${advisories[0].label}`;
-        statusBadge.className = "badge warn";
-        stopReasons.aiBlocked = null;
-        logEvent("ADVISORY", true, advSummary);
       } else {
-        statusBadge.textContent = "Verified";
-        statusBadge.className = "badge ok";
+        if (advisories.length > 0) {
+          // Amber advisory indicators only — NEVER pause video or stop watch progress
+          const advSummary = advisories.map((a) => a.label).join(" + ");
+          statusBadge.textContent = `Verified · ${advisories[0].label}`;
+          statusBadge.className = "badge warn";
+          logEvent("ADVISORY", true, advSummary);
+        } else {
+          statusBadge.textContent = "Verified";
+          statusBadge.className = "badge ok";
+          logEvent("VERIFIED", true, "Face, liveness & attention OK");
+        }
         stopReasons.aiBlocked = null;
-        logEvent("VERIFIED", true, "Face, liveness & attention OK");
+
+        // Auto-resume playback hands-free as soon as the enrolled learner is back & verified
+        if (
+          pausedByAnomaly &&
+          !stopReasons.tabHidden &&
+          !stopReasons.cameraLost &&
+          !stopReasons.leaseSuperseded
+        ) {
+          hidePauseOverlay();
+          addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "RECORDED", "Learner verified again — auto-resuming playback");
+          logEvent("AUTO_RESUMED", true, "Verified again — video resumed automatically");
+          activePlayer?.play();
+        }
       }
 
       updateRecordBanner();
