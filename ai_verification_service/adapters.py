@@ -869,6 +869,8 @@ class ProctoringPipelineAdapter:
         if face_count == 0:
             return {
                 "matched": False,
+                "face_count": 0,
+                "quality_ok": False,
                 "yaw_deg": None,
                 "pitch_deg": None,
                 "side_sign": None,
@@ -878,6 +880,8 @@ class ProctoringPipelineAdapter:
         if face_count > 1:
             return {
                 "matched": False,
+                "face_count": face_count,
+                "quality_ok": False,
                 "yaw_deg": None,
                 "pitch_deg": None,
                 "side_sign": None,
@@ -926,6 +930,8 @@ class ProctoringPipelineAdapter:
             hint = msg_map.get(issues[0], f"Adjust camera ({', '.join(issues)}).") if issues else "Keep face visible."
             return {
                 "matched": False,
+                "face_count": face_count,
+                "quality_ok": False,
                 "yaw_deg": yaw_deg,
                 "pitch_deg": pitch_deg,
                 "side_sign": None,
@@ -935,61 +941,73 @@ class ProctoringPipelineAdapter:
 
         delta = yaw_deg - front_yaw_deg
         if target_pose == "front":
-            if abs(yaw_deg) <= 10.0 and abs(pitch_deg) <= 16.0:
+            if abs(yaw_deg) <= 12.0 and abs(pitch_deg) <= 16.0:
                 return {
                     "matched": True,
+                    "face_count": face_count,
+                    "quality_ok": True,
                     "yaw_deg": yaw_deg,
                     "pitch_deg": pitch_deg,
                     "side_sign": 0,
                     "issues": [],
-                    "instruction": f"Front pose locked (Yaw {yaw_deg}°).",
+                    "instruction": f"Aligned! Click Capture Front Photo (Yaw {yaw_deg}°).",
                 }
             return {
                 "matched": False,
+                "face_count": face_count,
+                "quality_ok": True,
                 "yaw_deg": yaw_deg,
                 "pitch_deg": pitch_deg,
                 "side_sign": None,
                 "issues": ["POSE_NOT_CENTERED"],
-                "instruction": f"Look STRAIGHT at camera (current Yaw {yaw_deg}°, Pitch {pitch_deg}°).",
+                "instruction": f"Look STRAIGHT at camera (current Yaw {yaw_deg}°, need within ±12°).",
             }
 
         if target_pose == "side_1":
-            if abs(delta) >= 11.0:
+            if abs(delta) >= 13.0:
                 sign = 1 if delta > 0 else -1
                 return {
                     "matched": True,
+                    "face_count": face_count,
+                    "quality_ok": True,
                     "yaw_deg": yaw_deg,
                     "pitch_deg": pitch_deg,
                     "side_sign": sign,
                     "issues": [],
-                    "instruction": f"Side 1 locked (Yaw {yaw_deg}°).",
+                    "instruction": f"Turn detected (Δ {delta:+.1f}°)! Click Capture Photo.",
                 }
             return {
                 "matched": False,
+                "face_count": face_count,
+                "quality_ok": True,
                 "yaw_deg": yaw_deg,
                 "pitch_deg": pitch_deg,
                 "side_sign": None,
                 "issues": ["TURN_FURTHER"],
-                "instruction": f"Turn head further LEFT (current Δ {delta:+.1f}°, need ≥ 11°).",
+                "instruction": f"Tilt/turn head further LEFT (current Δ {delta:+.1f}°, need ≥ 13°).",
             }
 
         # target_pose == "side_2": must turn to the OPPOSITE side of first_side_sign
         expected_sign = -int(first_side_sign) if first_side_sign in (-1, 1) else 1
         progress = delta * expected_sign
-        if progress >= 11.0:
+        if progress >= 13.0:
             return {
                 "matched": True,
+                "face_count": face_count,
+                "quality_ok": True,
                 "yaw_deg": yaw_deg,
                 "pitch_deg": pitch_deg,
                 "side_sign": expected_sign,
                 "issues": [],
-                "instruction": f"Side 2 locked (Yaw {yaw_deg}°).",
+                "instruction": f"Opposite turn detected (Δ {progress:+.1f}°)! Click Capture Photo.",
             }
         return {
             "matched": False,
+            "face_count": face_count,
+            "quality_ok": True,
             "yaw_deg": yaw_deg,
             "pitch_deg": pitch_deg,
             "side_sign": None,
             "issues": ["TURN_OPPOSITE"],
-            "instruction": f"Now turn head to the OPPOSITE side (progress {progress:+.1f}°, need ≥ 11°).",
+            "instruction": f"Now turn head to the OPPOSITE side (progress {progress:+.1f}°, need ≥ 13°).",
         }

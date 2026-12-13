@@ -124,6 +124,24 @@
     .st-skip { color: #f87171; font-weight: 700; }
     .log { margin-top: 8px; max-height: 140px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; }
     .log-item { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(51,65,85,.35); }
+
+    /* 3-Checkpoint Calibration Popup Modal */
+    .calib-backdrop { position: fixed; inset: 0; background: rgba(2,6,23,.82); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 9999; padding: 16px; }
+    .calib-backdrop.open { display: flex; }
+    .calib-modal { width: 100%; max-width: 540px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+    .calib-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 12px; }
+    .calib-step { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); font-size: 12px; font-weight: 600; color: var(--sub); text-align: center; }
+    .calib-step.active { border-color: #3b82f6; background: rgba(59,130,246,.16); color: #93c5fd; }
+    .calib-step.done { border-color: rgba(16,185,129,.55); background: rgba(16,185,129,.15); color: #34d399; }
+    .calib-cam-box { position: relative; border-radius: 10px; overflow: hidden; background: #000; border: 2px solid var(--border); }
+    .calib-cam-box.ready { border-color: #10b981; }
+    .calib-cam-box video { width: 100%; aspect-ratio: 4/3; object-fit: cover; transform: scaleX(-1); display: block; }
+    .calib-guide-oval { position: absolute; left: 50%; top: 50%; width: 44%; height: 68%; transform: translate(-50%, -50%); border: 2px dashed rgba(148,163,184,.7); border-radius: 50%; pointer-events: none; }
+    .calib-cam-box.ready .calib-guide-oval { border-color: #10b981; border-style: solid; }
+    .calib-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .calib-thumb { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px; text-align: center; font-size: 11px; color: var(--sub); }
+    .calib-thumb img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; transform: scaleX(-1); display: none; margin-top: 4px; }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
   </style>
 </head>
 <body>
@@ -338,6 +356,49 @@
         </div>
       </div>
     </details>
+  </div>
+
+  <!-- 3-CHECKPOINT CALIBRATION POPUP MODAL -->
+  <div class="calib-backdrop" id="calibModalBackdrop">
+    <div class="calib-modal">
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <strong style="font-size:15px;">3-Angle Face Calibration</strong>
+          <div class="sub-txt">Align your face clearly for each checkpoint, then click Capture.</div>
+        </div>
+        <button type="button" class="sec" id="calibCloseBtn">Cancel</button>
+      </div>
+
+      <div class="calib-steps">
+        <div class="calib-step active" id="cStep0">1. Front</div>
+        <div class="calib-step" id="cStep1">2. Turn Left</div>
+        <div class="calib-step" id="cStep2">3. Turn Right</div>
+      </div>
+
+      <div class="calib-cam-box" id="calibCamBox">
+        <video id="calibVideo" autoplay muted playsinline></video>
+        <div class="calib-guide-oval"></div>
+      </div>
+
+      <div class="pills" style="margin-top:10px;">
+        <span class="pill" id="cPillFace">Single Face: —</span>
+        <span class="pill" id="cPillQual">Clarity &amp; Light: —</span>
+        <span class="pill" id="cPillPose">Orientation: —</span>
+      </div>
+
+      <div id="calibInstruction" class="banner warn" style="margin-top:8px;">Align your face straight inside the oval…</div>
+
+      <div class="calib-thumbs">
+        <div class="calib-thumb"><span>1. Front</span><img id="cThumb0" alt="Front" /></div>
+        <div class="calib-thumb"><span>2. Left</span><img id="cThumb1" alt="Left" /></div>
+        <div class="calib-thumb"><span>3. Right</span><img id="cThumb2" alt="Right" /></div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;margin-top:12px;">
+        <button type="button" class="sec" id="calibResetBtn">Start Over</button>
+        <button type="button" id="calibCaptureBtn" disabled>Capture Front Photo</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1034,100 +1095,163 @@
       refreshAuditTree();
     }
 
+    /* ---------------- 3-Checkpoint Calibration Popup Modal ---------------- */
     let calibrating = false;
-    let cancelCalibration = false;
+    let calibPollTimer = null;
+    let calibStepIndex = 0; // 0 = front, 1 = side_1, 2 = side_2
+    let calibFrontYaw = 0.0;
+    let calibFirstSideSign = null;
+    let calibCaptured = [null, null, null];
+    let calibLatestReady = null; // { frame, yaw_deg, side_sign } when matched === true
+
+    const CALIB_STEPS = [
+      { key: "front", btnLabel: "Capture Front Photo", prompt: "Step 1/3: Look STRAIGHT inside the oval" },
+      { key: "side_1", btnLabel: "Capture Left Photo", prompt: "Step 2/3: Turn your head clearly LEFT (≥ 13°)" },
+      { key: "side_2", btnLabel: "Capture Right Photo", prompt: "Step 3/3: Now turn your head to the OPPOSITE side (≥ 13°)" },
+    ];
+
+    function updateCalibStepUI() {
+      for (let i = 0; i < 3; i++) {
+        const el = document.getElementById(`cStep${i}`);
+        el.className = "calib-step" + (i < calibStepIndex ? " done" : i === calibStepIndex ? " active" : "");
+        const thumb = document.getElementById(`cThumb${i}`);
+        if (calibCaptured[i]) {
+          thumb.src = calibCaptured[i];
+          thumb.style.display = "block";
+        } else {
+          thumb.style.display = "none";
+        }
+      }
+      const capBtn = document.getElementById("calibCaptureBtn");
+      if (calibStepIndex < 3) {
+        capBtn.textContent = CALIB_STEPS[calibStepIndex].btnLabel;
+        capBtn.disabled = !calibLatestReady;
+      } else {
+        capBtn.textContent = "Verifying 3 Angles…";
+        capBtn.disabled = true;
+      }
+    }
+
+    function closeCalibModal() {
+      calibrating = false;
+      if (calibPollTimer) { clearTimeout(calibPollTimer); calibPollTimer = null; }
+      document.getElementById("calibModalBackdrop").classList.remove("open");
+      document.getElementById("calibVideo").srcObject = null;
+    }
+
+    function resetCalibWizard() {
+      calibStepIndex = 0;
+      calibFrontYaw = 0.0;
+      calibFirstSideSign = null;
+      calibCaptured = [null, null, null];
+      calibLatestReady = null;
+      document.getElementById("calibCamBox").classList.remove("ready");
+      document.getElementById("calibInstruction").className = "banner warn";
+      document.getElementById("calibInstruction").textContent = CALIB_STEPS[0].prompt;
+      updateCalibStepUI();
+    }
+
+    async function pollCalibStep() {
+      if (!calibrating || calibStepIndex >= 3) return;
+      const st = CALIB_STEPS[calibStepIndex];
+      const frame = captureCamB64();
+      if (frame) {
+        try {
+          const sr = await fetch("/api/v1/enroll-step-check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              image_base64: frame,
+              target_pose: st.key,
+              front_yaw_deg: calibFrontYaw,
+              first_side_sign: calibFirstSideSign,
+            }),
+          });
+          const d = await sr.json();
+          const setP = (id, text, cls) => { const e = document.getElementById(id); e.textContent = text; e.className = `pill ${cls}`; };
+          setP("cPillFace", `Single Face: ${d.face_count === 1 ? "OK" : d.face_count === 0 ? "NONE" : "MULTI"}`, d.face_count === 1 ? "ok" : "err");
+          setP("cPillQual", `Clarity & Light: ${d.quality_ok ? "OK" : "ADJUST"}`, d.quality_ok ? "ok" : "warn");
+          const yawStr = d.yaw_deg != null ? ` (Yaw ${d.yaw_deg}°)` : "";
+          setP("cPillPose", `Orientation: ${d.matched ? "ALIGNED ✓" : "ADJUST"}${yawStr}`, d.matched ? "ok" : "warn");
+
+          const camBox = document.getElementById("calibCamBox");
+          const inst = document.getElementById("calibInstruction");
+          if (d.matched) {
+            calibLatestReady = { frame, yaw_deg: d.yaw_deg, side_sign: d.side_sign };
+            camBox.classList.add("ready");
+            inst.className = "banner info";
+            inst.textContent = d.instruction || "Aligned! Click Capture.";
+          } else {
+            calibLatestReady = null;
+            camBox.classList.remove("ready");
+            inst.className = "banner warn";
+            inst.textContent = d.instruction || st.prompt;
+          }
+          updateCalibStepUI();
+        } catch {}
+      }
+      if (calibrating && calibStepIndex < 3) {
+        calibPollTimer = setTimeout(pollCalibStep, 350);
+      }
+    }
+
     async function enrollFace() {
-      const btn = document.getElementById("enrollBtn");
-      const guide = document.getElementById("enrollGuideBanner");
-      if (calibrating) {
-        cancelCalibration = true;
+      if (!camVideo.videoWidth || !camVideo.srcObject) return alert("Camera not ready yet");
+      calibrating = true;
+      resetCalibWizard();
+      document.getElementById("calibVideo").srcObject = camVideo.srcObject;
+      document.getElementById("calibModalBackdrop").classList.add("open");
+      pollCalibStep();
+    }
+
+    document.getElementById("calibCloseBtn").onclick = closeCalibModal;
+    document.getElementById("calibResetBtn").onclick = () => {
+      if (calibPollTimer) { clearTimeout(calibPollTimer); calibPollTimer = null; }
+      resetCalibWizard();
+      pollCalibStep();
+    };
+
+    document.getElementById("calibCaptureBtn").onclick = async () => {
+      if (!calibLatestReady || calibStepIndex >= 3) return;
+      const snap = calibLatestReady;
+      calibCaptured[calibStepIndex] = snap.frame;
+      if (calibStepIndex === 0 && snap.yaw_deg != null) calibFrontYaw = snap.yaw_deg;
+      if (calibStepIndex === 1 && snap.side_sign) calibFirstSideSign = snap.side_sign;
+      calibLatestReady = null;
+      calibStepIndex++;
+      document.getElementById("calibCamBox").classList.remove("ready");
+      updateCalibStepUI();
+
+      if (calibStepIndex < 3) {
+        document.getElementById("calibInstruction").className = "banner warn";
+        document.getElementById("calibInstruction").textContent = CALIB_STEPS[calibStepIndex].prompt;
         return;
       }
-      if (!camVideo.videoWidth) return alert("Camera not ready yet");
-      calibrating = true;
-      cancelCalibration = false;
-      btn.textContent = "Cancel Calibration";
+
+      // All 3 manual checkpoints captured -> run server 3D parallax & consistency verification
+      if (calibPollTimer) { clearTimeout(calibPollTimer); calibPollTimer = null; }
+      const inst = document.getElementById("calibInstruction");
+      inst.className = "banner info";
+      inst.textContent = "Verifying 3D parallax, clarity & same-person consistency across all 3 photos…";
 
       try {
-        const stepDefs = [
-          { key: "front", title: "Step 1/3 — Look STRAIGHT at the camera" },
-          { key: "side_1", title: "Step 2/3 — Turn your head LEFT (≥ 11°)" },
-          { key: "side_2", title: "Step 3/3 — Now turn your head to the OPPOSITE side (≥ 11°)" },
-        ];
-        const captured = [];
-        let frontYaw = 0.0;
-        let firstSideSign = null;
-
-        for (let i = 0; i < stepDefs.length; i++) {
-          const st = stepDefs[i];
-          let consecutiveHits = 0;
-          let lockedFrame = null;
-          guide.className = "banner info";
-          guide.textContent = `${st.title} — waiting for pose…`;
-
-          while (!cancelCalibration) {
-            const frame = captureCamB64();
-            if (!frame) {
-              await sleep(300);
-              continue;
-            }
-            const sr = await fetch("/api/v1/enroll-step-check", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                image_base64: frame,
-                target_pose: st.key,
-                front_yaw_deg: frontYaw,
-                first_side_sign: firstSideSign,
-              }),
-            });
-            const sdata = await sr.json();
-            if (sdata.matched) {
-              consecutiveHits++;
-              lockedFrame = frame;
-              guide.className = "banner info";
-              guide.textContent = `${st.title} — Hold steady (${consecutiveHits}/2)… ${sdata.instruction}`;
-              if (consecutiveHits >= 2) {
-                if (st.key === "front" && sdata.yaw_deg != null) frontYaw = sdata.yaw_deg;
-                if (st.key === "side_1" && sdata.side_sign) firstSideSign = sdata.side_sign;
-                captured.push(lockedFrame);
-                // Show live preview thumbnail as each angle locks
-                if (i === 0) document.getElementById("refPhotoImg").src = lockedFrame;
-                if (i === 1) { const el = document.getElementById("refPhotoLeft"); el.src = lockedFrame; el.style.display = "inline-block"; }
-                if (i === 2) { const el = document.getElementById("refPhotoRight"); el.src = lockedFrame; el.style.display = "inline-block"; }
-                guide.textContent = `${st.title} — LOCKED ✓`;
-                await sleep(500);
-                break;
-              }
-            } else {
-              consecutiveHits = 0;
-              guide.className = "banner warn";
-              guide.textContent = `${st.title} — ${sdata.instruction || "Adjust pose…"}`;
-            }
-            await sleep(400);
-          }
-
-          if (cancelCalibration) {
-            guide.className = "banner warn";
-            guide.textContent = "Calibration cancelled.";
-            return;
-          }
-        }
-
-        guide.className = "banner info";
-        guide.textContent = "All 3 angles locked! Verifying 3D parallax & cross-angle identity consistency…";
-
         const r = await fetch("/api/v1/enroll-calibrated", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            frames_base64: captured,
+            frames_base64: calibCaptured,
             pose_labels: ["front", "left", "right"],
           }),
         });
         const data = await r.json();
+        const guide = document.getElementById("enrollGuideBanner");
         if (data.ok && data.embedding) {
           refEmbedding = data.embedding;
+          document.getElementById("refPhotoImg").src = calibCaptured[0];
+          const imgL = document.getElementById("refPhotoLeft");
+          const imgR = document.getElementById("refPhotoRight");
+          imgL.src = calibCaptured[1]; imgL.style.display = "inline-block";
+          imgR.src = calibCaptured[2]; imgR.style.display = "inline-block";
           const consPct = data.min_consistency_sim != null ? `${Math.round(data.min_consistency_sim * 100)}%` : "100%";
           document.getElementById("refStatusText").textContent =
             `Calibrated (3-Angle 128-d · Yaw Δ ${data.yaw_span_deg}° · Consistency ${consPct})`;
@@ -1137,26 +1261,20 @@
           statusBadge.className = "badge ok";
           stopReasons.aiBlocked = null;
           logEvent("CALIBRATED", true, data.reason || "3-angle calibrated enrollment active");
+          closeCalibModal();
           updateRecordBanner();
           await runCheck();
         } else {
           refEmbedding = null;
-          guide.className = "banner warn";
-          guide.textContent = `Calibration Rejected: ${data.reason || "Please retry in clear lighting and turn your head left & right."}`;
-          statusBadge.textContent = "Enrollment Required";
-          statusBadge.className = "badge warn";
+          inst.className = "banner warn";
+          inst.textContent = `Calibration Rejected: ${data.reason || "Click Start Over and retake clearly."}`;
           logEvent("CALIBRATION_REJECTED", false, data.reason || (data.issues || []).join(", "));
         }
       } catch (e) {
-        guide.className = "banner warn";
-        guide.textContent = `Calibration Error: ${e.message}`;
-        logEvent("CALIBRATION_ERR", false, e.message);
-      } finally {
-        calibrating = false;
-        cancelCalibration = false;
-        btn.textContent = "1. Calibrate & Enroll (3 Angles)";
+        inst.className = "banner warn";
+        inst.textContent = `Calibration Error: ${e.message}`;
       }
-    }
+    };
 
     async function runCheck() {
       if (checking || calibrating) return null;
