@@ -225,6 +225,52 @@
         </div>
       </div>
     </div>
+
+    <div class="grid" style="margin-top:14px;">
+      <!-- PHASE 5A: REDACTABLE MERKLE AUDIT TRAIL -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <h2 style="margin:0;">Phase 5: Tamper-Proof Merkle Audit Trail (RedactableAudit-Log)</h2>
+          <span class="badge warn" id="proofVerifyBadge">No Proof Exported</span>
+        </div>
+        <div class="metrics" style="margin-bottom:10px;">
+          <div class="metric"><div class="lbl">Merkle Root (RFC 9162)</div><div class="val" id="mMerkleRoot" style="font-family:monospace;font-size:11px;">—</div></div>
+          <div class="metric"><div class="lbl">Windows / Flagged / Purged</div><div class="val" id="mMerkleCounts">0 / 0 / 0</div></div>
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <button type="button" class="secondary" id="refreshAuditBtn">Refresh Tree</button>
+          <button type="button" class="warn" id="purgeBenignBtn">Purge Benign Keys (GDPR)</button>
+          <input type="number" id="proofLeafIdx" value="0" min="0" style="width:74px;padding:6px 8px;border-radius:8px;border:1px solid var(--border);background:#0f172a;color:var(--text);font-size:12px;" title="Leaf Index" />
+          <button type="button" id="exportProofBtn">Export &amp; Verify Proof</button>
+          <button type="button" class="danger" id="tamperProofBtn" disabled>Tamper 1 Field &amp; Re-Verify</button>
+        </div>
+        <div class="log" id="merkleProofBox" style="max-height:175px;">
+          <div style="color:var(--sub);">Every AI check and watch heartbeat appends a salted RFC 9162 leaf hash. Click "Purge Benign Keys (GDPR)" to cryptographically shred benign windows while keeping flagged dispute proofs 100% verifiable.</div>
+        </div>
+      </div>
+
+      <!-- PHASE 5B: PROCTORREDBENCH AUTOMATED BENCHMARK -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <h2 style="margin:0;">Phase 5: Automated Cheat-Testing Robot (ProctorRedBench)</h2>
+          <button type="button" id="runRedbenchBtn">Run 15 Adversarial &amp; Fairness Scenarios</button>
+        </div>
+        <div class="metrics" style="margin-bottom:10px;">
+          <div class="metric"><div class="lbl">Scorecard</div><div class="val" id="rbScore">Not run yet</div></div>
+          <div class="metric"><div class="lbl">Attack Block / Benign False-Alarm</div><div class="val" id="rbRates">—</div></div>
+        </div>
+        <div class="audit-wrap" style="max-height:175px;">
+          <table class="audit-table">
+            <thead>
+              <tr><th>ID</th><th>Phase</th><th>Scenario</th><th>Result</th><th>Defended Behavior</th></tr>
+            </thead>
+            <tbody id="redbenchTableBody">
+              <tr><td colspan="5" style="color:var(--sub);">Click "Run 15 Adversarial &amp; Fairness Scenarios" to test Phases 1–5 live.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="modal-backdrop" id="modalBackdrop">
@@ -403,6 +449,7 @@
         window_focused: !stopReasons.windowBlurred,
         io_visible: ioVisible,
         proctoring_status: stopReasons.aiBlocked || "VERIFIED",
+        session_id: sessionId,
       };
 
       const r = await fetch("/api/v1/watch/heartbeat", {
@@ -962,6 +1009,7 @@
       }
       updateRecordBanner();
       activeTrackMeta.track_reconnected = false;
+      refreshAuditTree();
     }
 
     async function enrollFace() {
@@ -1144,6 +1192,125 @@
       stopReasons.windowBlurred = false;
       updateRecordBanner();
     });
+
+    // Phase 5: RedactableAudit-Log & ProctorRedBench UI wiring
+    let lastExportedProof = null;
+
+    async function refreshAuditTree() {
+      try {
+        const r = await fetch(`/api/v1/audit/tree?session_id=${encodeURIComponent(sessionId)}`);
+        if (!r.ok) return;
+        const data = await r.json();
+        document.getElementById("mMerkleRoot").textContent = data.merkle_root ? data.merkle_root.slice(0, 24) + "…" : "—";
+        document.getElementById("mMerkleCounts").textContent = `${data.tree_size} / ${data.flagged_count} / ${data.purged_count}`;
+        if (data.tree_size > 0) {
+          const inp = document.getElementById("proofLeafIdx");
+          inp.max = String(data.tree_size - 1);
+          // Default selector to most recent flagged leaf if present
+          const flagged = (data.windows || []).filter((w) => w.is_flagged && !w.key_purged);
+          if (flagged.length && Number(inp.value) === 0) {
+            inp.value = String(flagged[flagged.length - 1].index);
+          }
+        }
+      } catch {}
+    }
+
+    document.getElementById("refreshAuditBtn").onclick = refreshAuditTree;
+
+    document.getElementById("purgeBenignBtn").onclick = async () => {
+      const r = await fetch("/api/v1/audit/purge-benign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      const data = await r.json();
+      document.getElementById("merkleProofBox").textContent =
+        `GDPR Cryptographic Erasure complete: purged_now=${data.purged_now}, total_purged=${data.total_purged}, flagged_retained=${data.flagged_retained}.\nMerkle root unchanged: ${data.merkle_root}`;
+      logEvent("GDPR_PURGE", true, `Purged ${data.purged_now} benign window keys`);
+      refreshAuditTree();
+    };
+
+    document.getElementById("exportProofBtn").onclick = async () => {
+      const idx = Number(document.getElementById("proofLeafIdx").value || 0);
+      const badge = document.getElementById("proofVerifyBadge");
+      const box = document.getElementById("merkleProofBox");
+      const r = await fetch(`/api/v1/audit/proof?session_id=${encodeURIComponent(sessionId)}&leaf_index=${idx}`);
+      if (r.status === 410) {
+        const err = await r.json();
+        badge.textContent = "KEY PURGED (GDPR 410)";
+        badge.className = "badge warn";
+        box.textContent = `Leaf #${idx} cannot be decrypted: ${err.detail}`;
+        lastExportedProof = null;
+        document.getElementById("tamperProofBtn").disabled = true;
+        return;
+      }
+      if (!r.ok) {
+        const err = await r.json();
+        badge.textContent = `Error ${r.status}`;
+        badge.className = "badge err";
+        box.textContent = err.detail || "Failed to export proof";
+        return;
+      }
+      const bundle = await r.json();
+      lastExportedProof = bundle;
+      document.getElementById("tamperProofBtn").disabled = false;
+      const vr = await fetch("/api/v1/audit/verify-proof", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle }),
+      });
+      const vdata = await vr.json();
+      badge.textContent = vdata.valid ? `PROOF VALID (depth ${vdata.proof_depth})` : "PROOF INVALID";
+      badge.className = `badge ${vdata.valid ? "ok" : "err"}`;
+      box.textContent = JSON.stringify({ verify: vdata, proof_bundle: bundle }, null, 2);
+    };
+
+    document.getElementById("tamperProofBtn").onclick = async () => {
+      if (!lastExportedProof) return;
+      const tampered = JSON.parse(JSON.stringify(lastExportedProof));
+      tampered.window_event.verdict = "FORGED_VERIFIED";
+      const vr = await fetch("/api/v1/audit/verify-proof", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle: tampered }),
+      });
+      const vdata = await vr.json();
+      const badge = document.getElementById("proofVerifyBadge");
+      badge.textContent = vdata.valid ? "UNEXPECTED PASS" : "TAMPER DETECTED!";
+      badge.className = `badge ${vdata.valid ? "warn" : "err"}`;
+      document.getElementById("merkleProofBox").textContent =
+        `Tampered window_event.verdict -> "FORGED_VERIFIED"\nVerifier result:\n${JSON.stringify(vdata, null, 2)}`;
+    };
+
+    document.getElementById("runRedbenchBtn").onclick = async () => {
+      const btn = document.getElementById("runRedbenchBtn");
+      btn.disabled = true;
+      btn.textContent = "Running 15 scenarios…";
+      try {
+        const r = await fetch("/api/v1/redbench/run", { method: "POST" });
+        const data = await r.json();
+        document.getElementById("rbScore").textContent = `${data.passed_count}/${data.total_scenarios} PASSED (${data.total_latency_ms} ms)`;
+        document.getElementById("rbRates").textContent = `Block ${data.attack_block_rate_pct}% · False-Alarm ${data.benign_false_alarm_rate_pct}%`;
+        const tbody = document.getElementById("redbenchTableBody");
+        tbody.innerHTML = "";
+        for (const sc of data.scenarios || []) {
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            `<td><b>${sc.id}</b></td>` +
+            `<td>${sc.phase}</td>` +
+            `<td>${sc.name}</td>` +
+            `<td><span class="badge ${sc.passed ? "ok" : "err"}">${sc.passed ? "PASS" : "FAIL"}</span></td>` +
+            `<td style="font-size:11px;color:var(--sub);">${sc.defended_behavior}</td>`;
+          tbody.appendChild(tr);
+        }
+        logEvent("REDBENCH", data.failed_count === 0, `${data.passed_count}/${data.total_scenarios} passed (${data.attack_block_rate_pct}% attack block)`);
+      } catch (e) {
+        logEvent("REDBENCH_ERR", false, String(e));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run 15 Adversarial & Fairness Scenarios";
+      }
+    };
 
     setInterval(() => {
       if (document.getElementById("autoPoll").checked && !modalMode) runCheck();

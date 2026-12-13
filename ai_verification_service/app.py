@@ -23,9 +23,12 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .adapters import ProctoringPipelineAdapter, decode_image_base64
+from .audit_log import RedactableAuditLog
+from .redbench import run_redbench
 from .watch_integrity import WatchIntegrityStore
 
 _watch_store = WatchIntegrityStore()
+_audit_log = RedactableAuditLog()
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BASE64_LEN = 5_000_000
@@ -199,11 +202,20 @@ class WatchHeartbeatRequest(BaseModel):
     window_focused: bool = True
     io_visible: Optional[bool] = None
     proctoring_status: str = Field(default="VERIFIED", max_length=40)
+    session_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class WatchResetRequest(BaseModel):
     user_id: str = Field(..., min_length=1, max_length=128)
     video_id: str = Field(..., min_length=1, max_length=128)
+
+
+class AuditPurgeRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=128)
+
+
+class AuditVerifyProofRequest(BaseModel):
+    bundle: dict
 
 
 class CalibrateDecisionRequest(BaseModel):
@@ -314,6 +326,26 @@ def verify(payload: VerifyRequest):
             face_count=0,
             reason="Internal verification error.",
         )
+    if payload.session_id:
+        dm = result.decision_meta or {}
+        is_flagged = bool(dm.get("is_punitive")) or result.status in (
+            "SPOOF_DETECTED",
+            "IDENTITY_MISMATCH",
+            "MULTIPLE_FACES",
+        )
+        _audit_log.append_window(
+            session_id=payload.session_id,
+            event_type="verify",
+            verdict=result.status,
+            is_flagged=is_flagged,
+            metadata={
+                "verified": result.verified,
+                "liveness_score": result.liveness_score,
+                "similarity_score": result.similarity_score,
+                "stratum": dm.get("stratum"),
+                "root_cause": dm.get("causal_root_cause"),
+            },
+        )
     return VerifyResponse(**asdict(result))
 
 
@@ -375,6 +407,25 @@ def verify_burst(payload: VerifyBurstRequest):
             face_count=0,
             reason="Internal burst verification error.",
         )
+    if payload.session_id:
+        dm = result.decision_meta or {}
+        bm = result.burst_motion or {}
+        is_flagged = (
+            bool(dm.get("is_punitive"))
+            or result.status in ("SPOOF_DETECTED", "IDENTITY_MISMATCH", "MULTIPLE_FACES")
+            or bool(bm.get("flags"))
+        )
+        _audit_log.append_window(
+            session_id=payload.session_id,
+            event_type="verify_burst",
+            verdict=result.status,
+            is_flagged=is_flagged,
+            metadata={
+                "verified": result.verified,
+                "burst_flags": bm.get("flags", []),
+                "challenge_passed": bm.get("challenge_passed"),
+            },
+        )
     return VerifyResponse(**asdict(result))
 
 
@@ -386,6 +437,7 @@ def reset_session_memory(payload: SessionResetRequest):
     pipeline = get_pipeline()
     pipeline.session_memory.reset(payload.session_id)
     pipeline.decision_brain.reset_session(payload.session_id)
+    _audit_log.reset_session(payload.session_id)
     return {"ok": True, "session_id": payload.session_id}
 
 
@@ -439,6 +491,21 @@ def watch_heartbeat(payload: WatchHeartbeatRequest):
         io_visible=payload.io_visible,
         proctoring_status=payload.proctoring_status,
     )
+    audit_sid = payload.session_id or f"watch:{payload.user_id}:{payload.video_id}"
+    is_flagged = outcome.decision in ("SKIPPED", "CLOCK_ANOMALY", "LEASE_SUPERSEDED")
+    _audit_log.append_window(
+        session_id=audit_sid,
+        event_type="watch_heartbeat",
+        verdict=outcome.decision,
+        is_flagged=is_flagged,
+        metadata={
+            "accepted": outcome.accepted,
+            "position_seconds": outcome.last_position_seconds,
+            "verified_seconds": outcome.verified_seconds,
+            "clock_anomalies": outcome.clock_anomalies,
+            "reason": outcome.reason,
+        },
+    )
     return JSONResponse(status_code=outcome.http_status, content=asdict(outcome))
 
 
@@ -460,3 +527,53 @@ def watch_get_state(
 def watch_reset(payload: WatchResetRequest):
     _watch_store.reset(user_id=payload.user_id, video_id=payload.video_id)
     return {"ok": True, "user_id": payload.user_id, "video_id": payload.video_id}
+
+
+@app.get(
+    "/api/v1/audit/tree",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def audit_get_tree(session_id: str = Query(..., min_length=1, max_length=128)):
+    return _audit_log.get_tree_summary(session_id)
+
+
+@app.get(
+    "/api/v1/audit/proof",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def audit_export_proof(
+    session_id: str = Query(..., min_length=1, max_length=128),
+    leaf_index: int = Query(..., ge=0),
+):
+    try:
+        return _audit_log.export_dispute_proof(session_id=session_id, leaf_index=leaf_index)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=410, detail=str(exc))
+
+
+@app.post(
+    "/api/v1/audit/verify-proof",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def audit_verify_proof(payload: AuditVerifyProofRequest):
+    return _audit_log.verify_proof(payload.bundle)
+
+
+@app.post(
+    "/api/v1/audit/purge-benign",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def audit_purge_benign(payload: AuditPurgeRequest):
+    return _audit_log.purge_benign_windows(payload.session_id)
+
+
+@app.post(
+    "/api/v1/redbench/run",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def redbench_run():
+    if not _is_sandbox_enabled():
+        raise HTTPException(status_code=404, detail="Not found.")
+    return run_redbench()
