@@ -131,6 +131,7 @@ class ExtractEmbeddingResponse(BaseModel):
 class EnrollCalibratedRequest(BaseModel):
     frames_base64: list[str] = Field(..., min_length=3, max_length=5)
     pose_labels: Optional[list[str]] = None
+    session_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class EnrollStepCheckRequest(BaseModel):
@@ -338,7 +339,11 @@ def enroll_calibrated(payload: EnrollCalibratedRequest):
         )
     pipeline = get_pipeline()
     try:
-        return pipeline.enroll_calibrated(frames, pose_labels=payload.pose_labels)
+        return pipeline.enroll_calibrated(
+            frames,
+            pose_labels=payload.pose_labels,
+            session_id=payload.session_id,
+        )
     except Exception as exc:
         logger.warning("enroll_calibrated inference error: %s", type(exc).__name__)
         return {

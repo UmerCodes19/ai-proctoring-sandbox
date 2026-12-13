@@ -1265,6 +1265,7 @@
           body: JSON.stringify({
             frames_base64: calibCaptured,
             pose_labels: ["front", "left", "right"],
+            session_id: sessionId,
           }),
         });
         const data = await r.json();

@@ -102,13 +102,15 @@ class SessionTemporalState:
     baseline_device_id: Optional[str] = None
     baseline_group_id: Optional[str] = None
     baseline_camera_label: Optional[str] = None
-    # Rolling 6-frame 3D temporal liveness buffers (numbers & tiny 32x32 gray thumb only)
-    recent_yaws: deque[float] = field(default_factory=lambda: deque(maxlen=6))
-    recent_pitches: deque[float] = field(default_factory=lambda: deque(maxlen=6))
-    recent_parallax: deque[float] = field(default_factory=lambda: deque(maxlen=6))
-    recent_blinks: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    # Rolling 20-frame (~40s) 3D temporal liveness buffers (numbers & tiny 32x32 gray thumb only)
+    recent_yaws: deque[float] = field(default_factory=lambda: deque(maxlen=20))
+    recent_pitches: deque[float] = field(default_factory=lambda: deque(maxlen=20))
+    recent_parallax: deque[float] = field(default_factory=lambda: deque(maxlen=20))
+    recent_blinks: deque[float] = field(default_factory=lambda: deque(maxlen=20))
     recent_diffs: deque[float] = field(default_factory=lambda: deque(maxlen=6))
     last_gray_small: Optional[np.ndarray] = None
+    last_3d_live_at: Optional[float] = None
+    consecutive_frozen_frames: int = 0
 
 
 @dataclass
@@ -141,6 +143,18 @@ class SessionMemoryStore:
     def reset(self, session_id: str) -> None:
         with self._lock:
             self._sessions.pop(session_id, None)
+
+    def mark_3d_live(self, session_id: str) -> None:
+        """Seed 3D liveness trust (e.g., right after passing 3-angle calibrated enrollment)."""
+        now = time.time()
+        with self._lock:
+            state = self._sessions.get(session_id)
+            if state is None:
+                state = SessionTemporalState(updated_at=now)
+                self._sessions[session_id] = state
+            state.updated_at = now
+            state.last_3d_live_at = now
+            state.consecutive_frozen_frames = 0
 
     def evaluate_and_update(
         self,
@@ -269,11 +283,17 @@ class SessionMemoryStore:
             else:
                 signals.camera_risk_level = "LOW"
 
-            # 5. Rolling 3D Temporal Liveness (defeats glasses/DroidCam single-frame CNN false positives
-            #    while strictly rejecting static photos, waving 2D photos, and replay loops)
+            # 5. Rolling 3D Temporal Liveness with 45s Calm-Human Trust Window & Frozen-Feed Guard
+            # Distinguishes a real human sitting calmly watching a lecture from a frozen image,
+            # static photo, planar 2D photo, face swap, or looped replay.
+            last_diff: Optional[float] = None
             if state.last_gray_small is not None:
-                fdiff = float(np.mean(np.abs(gray_small - state.last_gray_small)))
-                state.recent_diffs.append(fdiff)
+                last_diff = float(np.mean(np.abs(gray_small - state.last_gray_small)))
+                state.recent_diffs.append(last_diff)
+                if last_diff < 0.25:
+                    state.consecutive_frozen_frames += 1
+                else:
+                    state.consecutive_frozen_frames = 0
             state.last_gray_small = gray_small
 
             if yaw_deg is not None:
@@ -285,8 +305,12 @@ class SessionMemoryStore:
             if blink_score is not None:
                 state.recent_blinks.append(float(blink_score))
 
-            if not signals.replay_loop_detected and len(state.recent_diffs) >= 1:
-                mean_diff = float(np.mean(state.recent_diffs))
+            # Immediately revoke liveness trust on frozen feed, replay loop, or face swap
+            is_frozen = state.consecutive_frozen_frames >= 2
+            if is_frozen or signals.replay_loop_detected or signals.identity_step_swap_suspected:
+                state.last_3d_live_at = None
+                signals.temporal_3d_live = False
+            else:
                 yaw_span = (
                     float(max(state.recent_yaws) - min(state.recent_yaws))
                     if len(state.recent_yaws) >= 2
@@ -307,10 +331,20 @@ class SessionMemoryStore:
                     if len(state.recent_blinks) >= 2
                     else 0.0
                 )
-                # Static feed (mean_diff < 1.0) or planar 2D photo (par_span < 0.008 & blink_span < 0.12) -> False
-                has_3d_pose = (yaw_span >= 1.8 or pitch_span >= 1.8) and par_span >= 0.008
-                has_live_blink = blink_span >= 0.12 and mean_diff >= 1.0
-                if mean_diff >= 1.0 and (has_3d_pose or has_live_blink):
+                feed_alive = last_diff is None or last_diff >= 0.25
+                has_3d_pose = (yaw_span >= 1.2 or pitch_span >= 1.2) and par_span >= 0.005
+                has_live_blink = blink_span >= 0.10 and feed_alive
+
+                if feed_alive and (has_3d_pose or has_live_blink):
+                    state.last_3d_live_at = now
+                    signals.temporal_3d_live = True
+                elif (
+                    feed_alive
+                    and state.last_3d_live_at is not None
+                    and (now - state.last_3d_live_at) <= 45.0
+                ):
+                    # Calm human sitting still while watching: feed has live sensor noise/breathing,
+                    # not frozen, not looping, and proved 3D liveness within the last 45s.
                     signals.temporal_3d_live = True
 
             # Escalation policy (tiered, non-punitive until verified)

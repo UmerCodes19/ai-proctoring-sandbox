@@ -457,6 +457,13 @@ class ProctoringPipelineAdapter:
             # safely confirms live human presence without allowing photos/screens/loops/impostors.
             if (
                 check_liveness
+                and is_live is True
+                and not temporal.replay_loop_detected
+                and not temporal.identity_step_swap_suspected
+            ):
+                self.session_memory.mark_3d_live(session_id)
+            elif (
+                check_liveness
                 and is_live is False
                 and temporal.temporal_3d_live
                 and not temporal.replay_loop_detected
@@ -734,6 +741,7 @@ class ProctoringPipelineAdapter:
         self,
         frames_bgr: list[np.ndarray],
         pose_labels: Optional[list[str]] = None,
+        session_id: Optional[str] = None,
     ) -> dict:
         """
         Multi-angle anti-spoof enrollment calibration (Front + Left + Right).
@@ -887,6 +895,8 @@ class ProctoringPipelineAdapter:
         norm = float(np.linalg.norm(mean_emb))
         if norm > 1e-8:
             mean_emb = mean_emb / norm
+        if session_id and hasattr(self, "session_memory") and self.session_memory is not None:
+            self.session_memory.mark_3d_live(session_id)
         return {
             "ok": True,
             "embedding": [float(x) for x in mean_emb.tolist()],
