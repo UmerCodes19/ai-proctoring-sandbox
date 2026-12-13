@@ -1509,9 +1509,9 @@
       }
     };
 
-    // Auto-monitor every 2 seconds when enabled
+    // Auto-monitor every 2 seconds when enabled (keeps running even while video is paused on anomaly)
     setInterval(() => {
-      if (document.getElementById("autoPoll").checked && !pausedByAnomaly) runCheck();
+      if (document.getElementById("autoPoll").checked && !calibrating) runCheck();
     }, 2000);
 
     mountVideo(document.getElementById("videoUrlInput").value);

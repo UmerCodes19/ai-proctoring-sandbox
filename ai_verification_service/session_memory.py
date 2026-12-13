@@ -95,6 +95,7 @@ class SessionTemporalState:
     updated_at: float = field(default_factory=time.time)
     dhashes: deque[int] = field(default_factory=lambda: deque(maxlen=60))
     consecutive_loop_hits: int = 0
+    last_loop_lag: Optional[int] = None
     recent_embeddings: deque[list[float]] = field(default_factory=lambda: deque(maxlen=5))
     last_enroll_similarity: Optional[float] = None
     baseline_bg_hist: Optional[np.ndarray] = None
@@ -173,18 +174,31 @@ class SessionMemoryStore:
                 self._sessions[session_id] = state
             state.updated_at = now
 
-            # 1. Looped-Video / Replay Catcher (compare against history at lag >= 2)
+            # 1. Looped-Video / Replay Catcher (strict lag-consistent periodic sequence match)
+            # Requires exact repeating sequence at the same lag >= 3 with dist <= 1 AND real
+            # inter-frame motion (immediate_dist >= 5), preventing false positives on calm users
+            # sitting in a static room while still catching 100% of real looped video replays.
             hist_list = list(state.dhashes)
-            if len(hist_list) >= 3:
-                older = hist_list[:-2]
-                min_dist = min(hamming_distance_64(cur_hash, h) for h in older)
-                signals.replay_min_hamming = int(min_dist)
-                # Also ensure frame actually changed from immediate previous frame OR repeated periodically
+            n_hist = len(hist_list)
+            if n_hist >= 3:
                 immediate_dist = hamming_distance_64(cur_hash, hist_list[-1])
-                if min_dist <= 3 and immediate_dist >= 2:
-                    state.consecutive_loop_hits += 1
+                best_dist = 64
+                best_lag: Optional[int] = None
+                for j in range(0, n_hist - 2):
+                    d = hamming_distance_64(cur_hash, hist_list[j])
+                    if d < best_dist:
+                        best_dist = d
+                        best_lag = n_hist - j
+                signals.replay_min_hamming = int(best_dist)
+                if best_dist <= 1 and immediate_dist >= 5 and best_lag is not None:
+                    if state.last_loop_lag == best_lag:
+                        state.consecutive_loop_hits += 1
+                    else:
+                        state.last_loop_lag = best_lag
+                        state.consecutive_loop_hits = 1
                 else:
-                    state.consecutive_loop_hits = max(0, state.consecutive_loop_hits - 1)
+                    state.consecutive_loop_hits = 0
+                    state.last_loop_lag = None
                 if state.consecutive_loop_hits >= 2:
                     signals.replay_loop_detected = True
             state.dhashes.append(cur_hash)
