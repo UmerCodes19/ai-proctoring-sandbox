@@ -173,7 +173,7 @@ class ProctoringPipelineAdapter:
         self.session_memory = SessionMemoryStore(ttl_seconds=3600)
         self.decision_brain = ConformalCausalBrain(target_alpha=0.05)
         self.crop_face_for_liveness = (
-            os.environ.get("PROCTORING_LIVENESS_CROP_FACE", "false").lower() == "true"
+            os.environ.get("PROCTORING_LIVENESS_CROP_FACE", "true").lower() == "true"
         )
 
         # 1. Faceplugin Open-Source LivenessDetector (unmodified class & weights)
@@ -633,4 +633,39 @@ class ProctoringPipelineAdapter:
             base_res.verified = False
             base_res.is_live = False
             base_res.reason = burst_res.reason
+        elif (
+            base_res.status == "SPOOF_DETECTED"
+            and burst_res.live_motion_verified
+            and not burst_res.flags
+            and not (
+                base_res.temporal_signals
+                and base_res.temporal_signals.get("replay_loop_detected")
+            )
+            and (
+                not check_identity
+                or reference_embedding is None
+                or base_res.identity_matched is True
+            )
+            and (
+                (burst_res.parallax_delta >= 0.015 and burst_res.yaw_span_deg >= 2.5)
+                or (burst_res.challenge_passed is True)
+                or (burst_res.blink_delta >= 0.25 and burst_res.parallax_delta >= 0.010)
+            )
+        ):
+            # Server-verified 3D geometry (parallax + yaw / blink / head-turn) + 1:1 identity
+            # recovers passive single-frame CNN false positives (e.g., glasses glare, DroidCam).
+            base_res.status = "VERIFIED"
+            base_res.verified = True
+            base_res.is_live = True
+            base_res.reason = (
+                "Verified via server-side 3D burst motion "
+                "(recovered from passive CNN false positive)."
+            )
+            if base_res.decision_meta:
+                base_res.decision_meta["final_verdict"] = "VERIFIED"
+                base_res.decision_meta["is_punitive"] = False
+                base_res.decision_meta["grant_watch_credit"] = True
+                base_res.decision_meta["guidance_message"] = (
+                    "Live 3D motion verified across burst — watch credit active."
+                )
         return base_res

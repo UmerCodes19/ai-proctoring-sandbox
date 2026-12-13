@@ -215,6 +215,64 @@ class TestPhase2Modules(unittest.TestCase):
             self.assertEqual(r3.status_code, 200)
             fake_pipeline.session_memory.reset.assert_called_once_with("s-1")
 
+    def test_3d_burst_recovers_passive_cnn_false_positive_but_blocks_impostor(self):
+        import threading
+        from ai_verification_service.adapters import PipelineResult, ProctoringPipelineAdapter
+        from ai_verification_service.burst_motion import BurstMotionResult
+
+        adapter = ProctoringPipelineAdapter.__new__(ProctoringPipelineAdapter)
+        adapter._inference_lock = threading.Lock()
+        adapter.face_landmarker = None
+
+        frames = [_make_textured_frame(seed=30 + i) for i in range(4)]
+        live_3d_burst = BurstMotionResult(
+            frame_count=4,
+            mean_pixel_diff=8.5,
+            yaw_span_deg=6.2,
+            pitch_span_deg=2.1,
+            parallax_delta=0.032,
+            blink_delta=0.35,
+            live_motion_verified=True,
+            flags=[],
+            reason="Natural 3D micro-motion verified.",
+        )
+
+        # 1. Honest user with glasses/DroidCam: CNN flags spoof, but identity matches + real 3D parallax -> RECOVERS
+        cnn_fp = PipelineResult(
+            status="SPOOF_DETECTED",
+            verified=False,
+            face_count=1,
+            is_live=False,
+            liveness_score=0.98,
+            identity_matched=True,
+            similarity_score=0.88,
+            reason="Presentation attack / spoof detected.",
+            decision_meta={"final_verdict": "SPOOF_DETECTED", "is_punitive": True, "grant_watch_credit": False},
+        )
+        with patch("ai_verification_service.adapters.evaluate_burst_motion", return_value=live_3d_burst):
+            with patch.object(adapter, "verify_frame", return_value=cnn_fp):
+                res_ok = adapter.verify_burst(frames, reference_embedding=[0.1] * 128, check_identity=True)
+                self.assertEqual(res_ok.status, "VERIFIED")
+                self.assertTrue(res_ok.verified)
+                self.assertFalse(res_ok.decision_meta["is_punitive"])
+
+        # 2. Impostor with 3D motion: identity_matched=False -> MUST NOT recover
+        impostor_res = PipelineResult(
+            status="SPOOF_DETECTED",
+            verified=False,
+            face_count=1,
+            is_live=False,
+            liveness_score=0.98,
+            identity_matched=False,
+            similarity_score=0.10,
+            reason="Presentation attack / spoof detected.",
+        )
+        with patch("ai_verification_service.adapters.evaluate_burst_motion", return_value=live_3d_burst):
+            with patch.object(adapter, "verify_frame", return_value=impostor_res):
+                res_bad = adapter.verify_burst(frames, reference_embedding=[0.1] * 128, check_identity=True)
+                self.assertEqual(res_bad.status, "SPOOF_DETECTED")
+                self.assertFalse(res_bad.verified)
+
 
 if __name__ == "__main__":
     unittest.main()

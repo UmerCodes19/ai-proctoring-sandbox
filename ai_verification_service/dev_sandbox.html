@@ -450,7 +450,7 @@
       if (leasePromise) return leasePromise;
       leasePromise = (async () => {
         try {
-          const r = await fetch("/api/v1/watch/lease", {
+          const r = await fetch("/api/v1/watch/lease/acquire", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ user_id: SANDBOX_USER_ID, video_id: currentVideoId, client_tab_id: TAB_ID }),
