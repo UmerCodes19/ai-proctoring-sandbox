@@ -1,0 +1,255 @@
+"""
+Thread-safe per-session temporal memory for live proctoring forensics.
+
+Implements four lightweight (<4ms CPU, zero raw image storage) signals:
+  1. Looped-Video & Replay Catcher (64-bit dHash sequence history)
+  2. Mid-Session Person-Swap / Smooth Identity Drift (rolling 5-frame SFace window)
+  3. Background Scene Continuity (face-masked HSV color histogram correlation)
+  4. Virtual-Camera & Hot-Swap Risk Tracker (device label, timing jitter, hot-swap)
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Optional
+
+import cv2
+import numpy as np
+
+VIRTUAL_CAM_KEYWORDS = (
+    "obs",
+    "droidcam",
+    "manycam",
+    "iriun",
+    "snap camera",
+    "camtwist",
+    "virtual",
+    "splitcam",
+    "epoccam",
+    "xsplit",
+    "v4l2loopback",
+    "youcam",
+    "ndi",
+)
+
+
+def compute_dhash_64(image_bgr: np.ndarray) -> int:
+    """Compute a 64-bit horizontal gradient perceptual hash (dHash) in <0.5ms."""
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    resized = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
+    diff = resized[:, 1:] > resized[:, :-1]
+    bits = 0
+    for bit in diff.flatten():
+        bits = (bits << 1) | int(bool(bit))
+    return bits
+
+
+def hamming_distance_64(h1: int, h2: int) -> int:
+    return (h1 ^ h2).bit_count()
+
+
+def compute_bg_histogram(
+    image_bgr: np.ndarray,
+    norm_bbox: Optional[list[float]] = None,
+) -> np.ndarray:
+    """
+    Compute an L1-normalized 16x16 HSV Hue-Saturation histogram of the background
+    with the detected face/torso region masked out. Stores zero raw pixels.
+    """
+    h, w = image_bgr.shape[:2]
+    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+    mask = np.full((h, w), 255, dtype=np.uint8)
+
+    if norm_bbox and len(norm_bbox) == 4:
+        bx, by, bw, bh = norm_bbox
+        # Mask out face + torso below face so shirt/posture shifts don't distort background
+        x1 = max(0, int((bx - 0.20 * bw) * w))
+        y1 = max(0, int((by - 0.20 * bh) * h))
+        x2 = min(w, int((bx + 1.20 * bw) * w))
+        y2 = h  # mask down to bottom of frame
+        mask[y1:y2, x1:x2] = 0
+
+    # If mask left <10% background pixels, use full frame fallback
+    if int(np.count_nonzero(mask)) < int(0.10 * h * w):
+        mask = None
+
+    hist = cv2.calcHist([hsv], [0, 1], mask, [16, 16], [0, 180, 0, 256])
+    cv2.normalize(hist, hist, alpha=0.0, beta=1.0, norm_type=cv2.NORM_L1)
+    return hist.astype(np.float32)
+
+
+def _cosine_sim(a: list[float], b: list[float]) -> float:
+    va = np.asarray(a, dtype=np.float32)
+    vb = np.asarray(b, dtype=np.float32)
+    denom = float(np.linalg.norm(va) * np.linalg.norm(vb))
+    if denom < 1e-8:
+        return 0.0
+    return float(np.dot(va, vb) / denom)
+
+
+@dataclass
+class SessionTemporalState:
+    updated_at: float = field(default_factory=time.time)
+    dhashes: deque[int] = field(default_factory=lambda: deque(maxlen=60))
+    consecutive_loop_hits: int = 0
+    recent_embeddings: deque[list[float]] = field(default_factory=lambda: deque(maxlen=5))
+    last_enroll_similarity: Optional[float] = None
+    baseline_bg_hist: Optional[np.ndarray] = None
+    baseline_device_id: Optional[str] = None
+    baseline_group_id: Optional[str] = None
+    baseline_camera_label: Optional[str] = None
+
+
+@dataclass
+class TemporalSignals:
+    replay_loop_detected: bool = False
+    replay_min_hamming: Optional[int] = None
+    identity_step_similarity: Optional[float] = None
+    identity_step_swap_suspected: bool = False
+    scene_correlation: Optional[float] = None
+    scene_shift_detected: bool = False
+    camera_risk_level: str = "LOW"  # LOW | ELEVATED | HIGH
+    camera_risk_reasons: list[str] = field(default_factory=list)
+    recommended_escalation: str = "NONE"  # NONE | BURST_MOTION | HEAD_TURN_CHALLENGE
+
+
+class SessionMemoryStore:
+    """In-memory thread-safe store keyed by session_id with automatic TTL eviction."""
+
+    def __init__(self, ttl_seconds: int = 3600) -> None:
+        self._ttl = ttl_seconds
+        self._lock = threading.Lock()
+        self._sessions: dict[str, SessionTemporalState] = {}
+
+    def _evict_expired(self, now: float) -> None:
+        expired = [k for k, v in self._sessions.items() if (now - v.updated_at) > self._ttl]
+        for k in expired:
+            self._sessions.pop(k, None)
+
+    def reset(self, session_id: str) -> None:
+        with self._lock:
+            self._sessions.pop(session_id, None)
+
+    def evaluate_and_update(
+        self,
+        session_id: str,
+        image_bgr: np.ndarray,
+        norm_bbox: Optional[list[float]] = None,
+        probe_embedding: Optional[list[float]] = None,
+        enroll_similarity: Optional[float] = None,
+        quality_ok: bool = True,
+        camera_meta: Optional[dict] = None,
+    ) -> TemporalSignals:
+        now = time.time()
+        signals = TemporalSignals()
+        cam = camera_meta or {}
+
+        cur_hash = compute_dhash_64(image_bgr)
+        cur_bg = compute_bg_histogram(image_bgr, norm_bbox)
+
+        with self._lock:
+            self._evict_expired(now)
+            state = self._sessions.get(session_id)
+            if state is None:
+                state = SessionTemporalState(updated_at=now)
+                self._sessions[session_id] = state
+            state.updated_at = now
+
+            # 1. Looped-Video / Replay Catcher (compare against history at lag >= 2)
+            hist_list = list(state.dhashes)
+            if len(hist_list) >= 3:
+                older = hist_list[:-2]
+                min_dist = min(hamming_distance_64(cur_hash, h) for h in older)
+                signals.replay_min_hamming = int(min_dist)
+                # Also ensure frame actually changed from immediate previous frame OR repeated periodically
+                immediate_dist = hamming_distance_64(cur_hash, hist_list[-1])
+                if min_dist <= 3 and immediate_dist >= 2:
+                    state.consecutive_loop_hits += 1
+                else:
+                    state.consecutive_loop_hits = max(0, state.consecutive_loop_hits - 1)
+                if state.consecutive_loop_hits >= 2:
+                    signals.replay_loop_detected = True
+            state.dhashes.append(cur_hash)
+
+            # 2. Mid-Session Person-Swap / Smooth Identity Drift
+            if probe_embedding is not None:
+                if state.recent_embeddings:
+                    step_sim = _cosine_sim(state.recent_embeddings[-1], probe_embedding)
+                    signals.identity_step_similarity = round(step_sim, 4)
+                    # Abrupt step drop while camera quality is clean signals mid-session handover
+                    if (
+                        quality_ok
+                        and step_sim < 0.42
+                        and (state.last_enroll_similarity is None or state.last_enroll_similarity >= 0.42)
+                    ):
+                        signals.identity_step_swap_suspected = True
+                state.recent_embeddings.append(probe_embedding)
+                if enroll_similarity is not None:
+                    state.last_enroll_similarity = enroll_similarity
+
+            # 3. Background Scene Continuity
+            if state.baseline_bg_hist is None:
+                state.baseline_bg_hist = cur_bg
+                signals.scene_correlation = 1.0
+            else:
+                corr = float(cv2.compareHist(state.baseline_bg_hist, cur_bg, cv2.HISTCMP_CORREL))
+                signals.scene_correlation = round(corr, 4)
+                if quality_ok and corr < 0.45:
+                    signals.scene_shift_detected = True
+
+            # 4. Virtual Camera & Hot-Swap Risk Tracker
+            reasons: list[str] = []
+            label = str(cam.get("label") or "").strip()
+            device_id = str(cam.get("device_id") or "").strip()
+            group_id = str(cam.get("group_id") or "").strip()
+            frame_std = cam.get("frame_interval_std_ms")
+            reconnected = bool(cam.get("track_reconnected", False))
+
+            if label:
+                low_label = label.lower()
+                if any(kw in low_label for kw in VIRTUAL_CAM_KEYWORDS):
+                    reasons.append("VIRTUAL_CAM_LABEL")
+
+            if isinstance(frame_std, (int, float)) and 0.0 < float(frame_std) < 0.6:
+                reasons.append("SYNTHETIC_FRAME_TIMING")
+
+            if device_id:
+                if state.baseline_device_id is None:
+                    state.baseline_device_id = device_id
+                    state.baseline_group_id = group_id or None
+                    state.baseline_camera_label = label or None
+                elif device_id != state.baseline_device_id or (
+                    group_id and state.baseline_group_id and group_id != state.baseline_group_id
+                ):
+                    reasons.append("CAMERA_HOT_SWAP")
+                    state.baseline_device_id = device_id
+                    state.baseline_group_id = group_id or state.baseline_group_id
+                    state.baseline_camera_label = label or state.baseline_camera_label
+
+            if reconnected and "CAMERA_HOT_SWAP" not in reasons:
+                reasons.append("CAMERA_RECONNECTED")
+
+            signals.camera_risk_reasons = reasons
+            if "CAMERA_HOT_SWAP" in reasons or len(reasons) >= 2:
+                signals.camera_risk_level = "HIGH"
+            elif len(reasons) == 1:
+                signals.camera_risk_level = "ELEVATED"
+            else:
+                signals.camera_risk_level = "LOW"
+
+            # Escalation policy (tiered, non-punitive until verified)
+            if (
+                signals.camera_risk_level == "HIGH"
+                or signals.replay_loop_detected
+                or signals.identity_step_swap_suspected
+            ):
+                signals.recommended_escalation = "HEAD_TURN_CHALLENGE"
+            elif signals.camera_risk_level == "ELEVATED" or signals.scene_shift_detected:
+                signals.recommended_escalation = "BURST_MOTION"
+            else:
+                signals.recommended_escalation = "NONE"
+
+        return signals

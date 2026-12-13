@@ -3,44 +3,70 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ed-Watch AI Proctoring — Standalone Dev Sandbox</title>
+  <title>Ed-Watch AI Proctoring — YouTube / Vimeo &amp; Live Progress Sandbox</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --muted: #334155; --text: #f8fafc;
       --sub: #94a3b8; --primary: #3b82f6; --green: #10b981; --red: #ef4444; --amber: #f59e0b;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
-    .container { max-width: 1240px; margin: 0 auto; display: grid; gap: 18px; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 18px; }
+    .container { max-width: 1320px; margin: 0 auto; display: grid; gap: 16px; }
     header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--muted); padding-bottom: 12px; }
     h1 { font-size: 18px; margin: 0; }
     .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--muted); }
     .badge.ok { background: rgba(16,185,129,.2); color: #34d399; }
     .badge.warn { background: rgba(245,158,11,.2); color: #fbbf24; }
     .badge.err { background: rgba(239,68,68,.2); color: #f87171; }
-    .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
-    .card { background: var(--card); border: 1px solid var(--muted); border-radius: 12px; padding: 16px; }
-    video { width: 100%; border-radius: 8px; background: #000; display: block; }
+    .grid { display: grid; grid-template-columns: 1.28fr 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--muted); border-radius: 12px; padding: 15px; }
+    .player-stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; }
+    .player-stage iframe, .player-stage video { width: 100%; height: 100%; border: 0; display: block; }
     .cam-wrap { position: relative; border-radius: 8px; overflow: hidden; background: #000; }
-    .cam { transform: scaleX(-1); aspect-ratio: 4/3; object-fit: cover; }
+    .cam { width: 100%; transform: scaleX(-1); aspect-ratio: 4/3; object-fit: cover; display: block; }
     #camOverlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
-    button { background: var(--primary); color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button { background: var(--primary); color: #fff; border: none; padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
     button.sec { background: var(--muted); }
+    button.warn { background: #b45309; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    select { background: var(--bg); color: var(--text); border: 1px solid var(--muted); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    select, input[type="text"] { background: var(--bg); color: var(--text); border: 1px solid var(--muted); border-radius: 7px; padding: 6px 9px; font-size: 12px; }
+    input[type="text"] { flex: 1; min-width: 210px; }
     .cam-row { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: start; margin-top: 10px; }
     .ref-box { border: 1px solid var(--muted); border-radius: 8px; padding: 6px; background: rgba(15,23,42,.6); text-align: center; }
     .ref-box img { width: 100%; border-radius: 6px; aspect-ratio: 4/3; object-fit: cover; transform: scaleX(-1); background: #000; }
-    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
-    .metric { background: rgba(15,23,42,.6); border: 1px solid var(--muted); border-radius: 8px; padding: 8px 10px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .pill { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: rgba(15,23,42,.7); border: 1px solid var(--muted); color: var(--sub); }
+    .pill.ok { border-color: rgba(16,185,129,.5); color: #34d399; }
+    .pill.warn { border-color: rgba(245,158,11,.5); color: #fbbf24; }
+    .pill.err { border-color: rgba(239,68,68,.5); color: #f87171; }
+    .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .metrics-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+    @media (max-width: 680px) { .metrics-4 { grid-template-columns: repeat(2, 1fr); } }
+    .metric { background: rgba(15,23,42,.6); border: 1px solid var(--muted); border-radius: 8px; padding: 7px 9px; }
     .metric .lbl { font-size: 10px; text-transform: uppercase; color: var(--sub); }
-    .metric .val { font-size: 13px; font-weight: 600; margin-top: 2px; }
-    .log { margin-top: 12px; max-height: 165px; overflow-y: auto; background: rgba(15,23,42,.8); border: 1px solid var(--muted); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; }
+    .metric .val { font-size: 12px; font-weight: 600; margin-top: 2px; }
+    .banner { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 12px; display: none; }
+    .banner.info { display: block; background: rgba(59,130,246,.15); border: 1px solid rgba(59,130,246,.4); color: #93c5fd; }
+    .banner.warn { display: block; background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.4); color: #fcd34d; }
+    .record-strip { margin-top: 10px; padding: 9px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .record-strip.recording { background: rgba(16,185,129,.15); border: 1px solid rgba(16,185,129,.45); color: #34d399; }
+    .record-strip.stopped { background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.45); color: #fcd34d; }
+    .record-strip.blocked { background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.45); color: #fca5a5; }
+    .bucket-grid { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; padding: 8px; background: rgba(15,23,42,.7); border: 1px solid var(--muted); border-radius: 8px; }
+    .bucket { width: 16px; height: 14px; border-radius: 3px; background: #334155; font-size: 8px; display: flex; align-items: center; justify-content: center; color: #94a3b8; cursor: default; }
+    .bucket.verified { background: #10b981; color: #052e16; font-weight: 700; }
+    .bucket.current { outline: 2px solid #3b82f6; }
+    .audit-table-wrap { margin-top: 10px; max-height: 180px; overflow-y: auto; border: 1px solid var(--muted); border-radius: 8px; background: rgba(15,23,42,.8); }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: ui-monospace, monospace; }
+    th, td { padding: 5px 8px; text-align: left; border-bottom: 1px solid rgba(51,65,85,.45); }
+    th { position: sticky; top: 0; background: #0f172a; color: var(--sub); font-size: 10px; text-transform: uppercase; }
+    .st-rec { color: #34d399; font-weight: 700; }
+    .st-stop { color: #fbbf24; font-weight: 700; }
+    .st-skip { color: #f87171; font-weight: 700; }
+    .log { margin-top: 10px; max-height: 150px; overflow-y: auto; background: rgba(15,23,42,.8); border: 1px solid var(--muted); border-radius: 8px; padding: 8px; font-family: ui-monospace, monospace; font-size: 11px; }
     .log-item { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(51,65,85,.4); }
-    .progress-bar { height: 8px; background: var(--muted); border-radius: 999px; overflow: hidden; margin-top: 8px; }
-    .progress-fill { height: 100%; background: var(--green); width: 0%; transition: width .2s; }
     .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
     .modal-backdrop.open { display: flex; }
     .modal { background: var(--card); border: 1px solid var(--muted); border-radius: 14px; padding: 20px; max-width: 440px; width: 100%; }
@@ -50,58 +76,115 @@
   <div class="container">
     <header>
       <div>
-        <h1>Ed-Watch AI Proctoring — Standalone Dev Sandbox (No Docker Required)</h1>
+        <h1>Ed-Watch AI Proctoring — YouTube / Vimeo &amp; Live Progress Sandbox</h1>
         <div style="font-size:12px;color:var(--sub);margin-top:4px;">
-          MediaPipe FaceDetector &amp; FaceLandmarker + Faceplugin Liveness + OpenCV SFace Identity + Bounding Box HUD + Auto-Pause on Absence/Tab-Switch
+          Mirrors Ed-Watch Classroom (YouTube IFrame API &amp; Vimeo SDK) · Live 10s Verified Watch Buckets · Exact Timestamp Audit Trail · Phase 2 Camera &amp; Motion Forensics
         </div>
       </div>
       <div class="row" style="margin:0;">
+        <span id="leaseBadge" class="badge ok">Tab Lease: Active</span>
+        <span id="camRiskBadge" class="badge">Cam Risk: LOW</span>
         <span id="statusBadge" class="badge">Not Enrolled</span>
-        <span id="progressBadge" class="badge ok">Progress: Tracking</span>
       </div>
     </header>
 
     <div class="grid">
-      <!-- Left: Video Player + Progress Tracking -->
+      <!-- Left: YouTube / Vimeo / MP4 Player + Live Progress & Timestamp Inspector -->
       <div class="card">
-        <video id="lessonVideo" controls playsinline crossorigin="anonymous">
-          <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4" type="video/mp4" />
-        </video>
+        <div class="row" style="margin-top:0;">
+          <select id="presetSelect" title="Select sample player">
+            <option value="https://vimeo.com/76979871">Vimeo Sample (Ed-Watch Vimeo SDK)</option>
+            <option value="https://www.youtube.com/watch?v=M7lc1UVf-VE">YouTube Sample (Ed-Watch YT IFrame API)</option>
+            <option value="mp4">Direct MP4 (Offline Fallback)</option>
+          </select>
+          <input type="text" id="videoUrlInput" placeholder="Paste any YouTube or Vimeo URL..." value="https://vimeo.com/76979871" />
+          <button type="button" id="loadVideoBtn">Load Video</button>
+        </div>
+
+        <div class="player-stage" id="playerMount" style="margin-top:10px;"></div>
+
+        <!-- Live Recording State & Exact Reason Banner -->
+        <div id="recordStrip" class="record-strip stopped">
+          <span id="recordStateText">■ STOPPED RECORDING — Video Paused</span>
+          <span id="providerLabel" style="font-size:11px;opacity:.85;">Provider: Vimeo</span>
+        </div>
+
+        <div class="metrics-4">
+          <div class="metric"><div class="lbl">Playhead</div><div class="val" id="mPlayhead">0:00 / 0:00</div></div>
+          <div class="metric"><div class="lbl">Verified Watched</div><div class="val" id="mVerified">0s (0%)</div></div>
+          <div class="metric"><div class="lbl">Playback Rate</div><div class="val" id="mRate">1.00x (Max 1.5x)</div></div>
+          <div class="metric"><div class="lbl">Last Recorded</div><div class="val" id="mLastRec">—</div></div>
+        </div>
+
         <div class="row" style="justify-content:space-between;">
-          <div style="font-size:13px;">
-            Playback: <strong id="timeLabel">0s / 0s (0%)</strong> · Synced: <strong id="syncedLabel">0%</strong>
-          </div>
+          <span style="font-size:11px;color:var(--sub);">
+            <strong style="color:var(--text);">10s Verified Watch Buckets</strong> (Green = verified watched · Gray = unwatched or skipped)
+          </span>
           <div class="row" style="margin:0;">
-            <label style="font-size:12px;color:var(--sub);">
-              <input type="checkbox" id="pauseNoFaceToggle" checked /> Auto-pause if No Face
+            <label style="font-size:11px;color:var(--sub);">
+              <input type="checkbox" id="pauseNoFaceToggle" checked /> Pause on No Face
             </label>
-            <button type="button" class="sec" id="triggerModalBtn">Simulate Check</button>
+            <button type="button" class="sec" id="claimLeaseBtn" style="padding:4px 8px;font-size:11px;">Claim Tab Lease</button>
+            <button type="button" class="sec" id="resetSessionBtn" style="padding:4px 8px;font-size:11px;">Reset All</button>
           </div>
         </div>
-        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-        <div style="font-size:11px;color:var(--sub);margin-top:6px;">
-          Checkpoints: 25% · 50% · 75% · 90% · 100% · Walk away from camera or switch tabs to test automatic pause &amp; progress suspension.
+        <div class="bucket-grid" id="bucketGrid">
+          <span style="font-size:11px;color:var(--sub);">Press Play to populate 10-second watch buckets...</span>
         </div>
+
+        <!-- Live Timestamp Audit Log -->
+        <div style="margin-top:10px;font-size:11px;color:var(--sub);display:flex;justify-content:space-between;">
+          <strong style="color:var(--text);">Live Progress &amp; Timestamp Recording Log (Shows When &amp; Why Recording Starts / Stops / Rejects)</strong>
+          <span>Heartbeat every 5s</span>
+        </div>
+        <div class="audit-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Wall Time</th>
+                <th>Video Segment</th>
+                <th>Rate</th>
+                <th>Decision</th>
+                <th>Why (Exact Reason)</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody">
+              <tr><td colspan="5" style="color:var(--sub);">Press Play on the video to see live timestamp recording...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--muted);">
+          <div class="row" style="margin-top:0;justify-content:space-between;">
+            <strong style="font-size:11px;color:var(--sub);text-transform:uppercase;">Pre-Flight 3s Camera Readiness</strong>
+            <button type="button" class="sec" id="readinessBtn" style="padding:5px 10px;font-size:11px;">0. Run 3s Readiness Check</button>
+          </div>
+          <div class="pills" id="readinessPills">
+            <span class="pill" id="pFace">Single Face: —</span>
+            <span class="pill" id="pFrame">Framing: —</span>
+            <span class="pill" id="pLight">Lighting: —</span>
+            <span class="pill" id="pSharp">Sharpness: —</span>
+            <span class="pill" id="pLive">Live Feed: —</span>
+            <span class="pill" id="pVcam">Virtual Cam: —</span>
+          </div>
+        </div>
+        <div id="challengeBanner" class="banner"></div>
       </div>
 
-      <!-- Right: Live Camera + Bounding Box Overlay + Reference Preview + Telemetry -->
+      <!-- Right: Live Camera + Overlay + Phase 2 Forensics HUD -->
       <div class="card">
         <div class="row" style="margin-top:0;justify-content:space-between;">
-          <strong style="font-size:13px;">Developer AI Monitor</strong>
-          <div class="row" style="margin:0;">
-            <select id="livenessModeSelect" title="Liveness Mode">
-              <option value="hybrid">Hybrid Liveness (CNN + Motion/Blink)</option>
-              <option value="passive">Strict Passive (Faceplugin CNN only)</option>
-            </select>
-            <label style="font-size:12px;color:var(--sub);">
-              <input type="checkbox" id="autoPoll" checked /> Auto (2s)
-            </label>
-          </div>
+          <strong style="font-size:13px;">Live Camera &amp; Motion Monitor</strong>
+          <label style="font-size:12px;color:var(--sub);">
+            <input type="checkbox" id="autoPoll" /> Auto-poll (3s)
+          </label>
         </div>
 
         <div class="row" style="margin-top:8px;">
-          <button type="button" id="enrollBtn">1. Calibrate &amp; Enroll Face</button>
-          <button type="button" id="checkBtn" class="sec">2. Run Check Now</button>
+          <button type="button" id="enrollBtn">1. Enroll Face</button>
+          <button type="button" id="checkBtn" class="sec">2. Single Check</button>
+          <button type="button" id="burstBtn" class="sec">3. 5-Frame Burst</button>
+          <button type="button" id="headTurnBtn" class="warn">4. 3D Head-Turn</button>
         </div>
 
         <div class="cam-row">
@@ -110,21 +193,23 @@
             <canvas id="camOverlay"></canvas>
           </div>
           <div class="ref-box">
-            <div style="font-size:10px;color:var(--sub);margin-bottom:4px;text-transform:uppercase;">Comparing Against</div>
+            <div style="font-size:10px;color:var(--sub);margin-bottom:4px;text-transform:uppercase;">Enrolled Ref</div>
             <img id="refPhotoImg" alt="Not enrolled" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
             <div id="refStatusText" style="font-size:10px;color:var(--sub);margin-top:4px;">Not enrolled</div>
           </div>
         </div>
 
         <div class="metrics">
-          <div class="metric"><div class="lbl">Face Detection</div><div class="val" id="mFace">—</div></div>
-          <div class="metric"><div class="lbl">Liveness</div><div class="val" id="mLive">—</div></div>
-          <div class="metric"><div class="lbl">Identity (SFace)</div><div class="val" id="mId">—</div></div>
-          <div class="metric"><div class="lbl">Pose / Gaze</div><div class="val" id="mPose">—</div></div>
+          <div class="metric"><div class="lbl">Face &amp; Liveness (CNN)</div><div class="val" id="mLive">—</div></div>
+          <div class="metric"><div class="lbl">Identity &amp; Step-Drift</div><div class="val" id="mId">—</div></div>
+          <div class="metric"><div class="lbl">3D Pose (Yaw/Pitch/Roll)</div><div class="val" id="mPose">—</div></div>
+          <div class="metric"><div class="lbl">Both-Eyes &amp; Quality</div><div class="val" id="mQual">—</div></div>
+          <div class="metric"><div class="lbl">Burst 3D Motion / Challenge</div><div class="val" id="mBurst">—</div></div>
+          <div class="metric"><div class="lbl">Replay / Scene / Cam Risk</div><div class="val" id="mTemporal">—</div></div>
         </div>
 
         <div class="log" id="devLog">
-          <div style="color:var(--sub);">Look at camera and click "1. Calibrate &amp; Enroll Face" first.</div>
+          <div style="color:var(--sub);">Click "0. Run 3s Readiness Check" then "1. Enroll Face". Try scrubbing forward, switching tabs, opening a 2nd tab, or playing at 2x speed to see exact stop reasons!</div>
         </div>
       </div>
     </div>
@@ -142,21 +227,84 @@
   </div>
 
   <script>
-    const CHECKPOINTS = [25, 50, 75, 90, 100];
+    const BUCKET_SIZE = 10;
+    const MAX_ALLOWED_RATE = 1.5;
+    const HEARTBEAT_MS = 5000;
+    const TAB_ID = "tab-" + Math.random().toString(36).slice(2, 8);
+
+    let sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
     let refEmbedding = null;
-    let prevBbox = null;
-    let progressSuspended = false;
-    let syncedPct = 0;
-    const sentCheckpoints = new Set();
     let checking = false;
     let modalMode = null;
 
-    const lessonVideo = document.getElementById("lessonVideo");
+    // Video & Progress State
+    let activePlayer = null; // { provider, play, pause, getTime, getDuration, getRate, isPlaying, destroy }
+    let videoDuration = 0;
+    let currentPlayhead = 0;
+    let currentRate = 1.0;
+    let playerIsPlaying = false;
+    let lastTickPlayhead = 0;
+    let lastTickWallMs = 0;
+    let lastHeartbeatWallMs = 0;
+    let verifiedBuckets = new Set();
+    let verifiedSecondsTotal = 0;
+
+    // Suspension / Stop Reasons (transparent!)
+    let stopReasons = {
+      tabHidden: false,
+      windowBlurred: false,
+      leaseSuperseded: false,
+      cameraLost: false,
+      aiBlocked: null, // e.g. "NO_FACE", "SPOOF_DETECTED", "IDENTITY_MISMATCH"
+      rateViolation: false,
+    };
+
+    // Camera hardware & timing telemetry
+    let activeTrackMeta = { label: "", device_id: "", group_id: "", frame_interval_std_ms: null, track_reconnected: false };
+    let frameTimes = [];
+    let cameraLostTimer = null;
+
     const camVideo = document.getElementById("camVideo");
     const camOverlay = document.getElementById("camOverlay");
     const statusBadge = document.getElementById("statusBadge");
-    const progressBadge = document.getElementById("progressBadge");
+    const camRiskBadge = document.getElementById("camRiskBadge");
+    const leaseBadge = document.getElementById("leaseBadge");
     const devLog = document.getElementById("devLog");
+    const challengeBanner = document.getElementById("challengeBanner");
+    const auditTableBody = document.getElementById("auditTableBody");
+    const bucketGrid = document.getElementById("bucketGrid");
+    const recordStrip = document.getElementById("recordStrip");
+    const recordStateText = document.getElementById("recordStateText");
+
+    // Multi-tab single-lease fencing via BroadcastChannel (mirrors Phase 3 LeaseFence)
+    const leaseChannel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("edwatch_sandbox_lease") : null;
+    function claimTabLease() {
+      stopReasons.leaseSuperseded = false;
+      leaseBadge.textContent = "Tab Lease: Active";
+      leaseBadge.className = "badge ok";
+      if (leaseChannel) leaseChannel.postMessage({ type: "CLAIM_LEASE", tabId: TAB_ID });
+      addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "RECORDED", "Active tab lease claimed");
+      updateRecordBanner();
+    }
+    if (leaseChannel) {
+      leaseChannel.onmessage = (ev) => {
+        if (ev.data && ev.data.type === "CLAIM_LEASE" && ev.data.tabId !== TAB_ID) {
+          stopReasons.leaseSuperseded = true;
+          leaseBadge.textContent = "Tab Lease: Superseded!";
+          leaseBadge.className = "badge err";
+          activePlayer?.pause();
+          addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Another tab claimed the watch lease");
+          updateRecordBanner();
+        }
+      };
+    }
+
+    function fmtSec(s) {
+      s = Math.max(0, Math.floor(s || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${String(r).padStart(2, "0")}`;
+    }
 
     function logEvent(status, ok, detail) {
       const div = document.createElement("div");
@@ -164,8 +312,289 @@
       const t = new Date().toLocaleTimeString();
       div.innerHTML = `<span style="color:var(--sub)">${t}</span><strong style="color:${ok ? "var(--green)" : "var(--red)"}">${status}</strong><span style="color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${detail || ""}</span>`;
       devLog.prepend(div);
-      while (devLog.children.length > 15) devLog.lastChild.remove();
+      while (devLog.children.length > 20) devLog.lastChild.remove();
     }
+
+    function addAuditRow(kind, fromSec, toSec, rate, decision, reason) {
+      if (auditTableBody.children.length === 1 && auditTableBody.children[0].children.length === 1) {
+        auditTableBody.innerHTML = "";
+      }
+      const tr = document.createElement("tr");
+      const cls = decision === "RECORDED" ? "st-rec" : decision === "SKIPPED" ? "st-skip" : "st-stop";
+      tr.innerHTML = `
+        <td>${new Date().toLocaleTimeString()}</td>
+        <td>${fmtSec(fromSec)} → ${fmtSec(toSec)}</td>
+        <td>${Number(rate || 1).toFixed(2)}x</td>
+        <td class="${cls}">${decision}</td>
+        <td>${reason}</td>
+      `;
+      auditTableBody.prepend(tr);
+      while (auditTableBody.children.length > 40) auditTableBody.lastChild.remove();
+    }
+
+    function getActiveStopReason() {
+      if (stopReasons.leaseSuperseded) return { level: "blocked", text: "Another tab/window took over the active watch lease" };
+      if (stopReasons.tabHidden) return { level: "stopped", text: "Browser tab is hidden / switched away" };
+      if (stopReasons.cameraLost) return { level: "blocked", text: "Camera disconnected for >5 seconds" };
+      if (stopReasons.aiBlocked) return { level: "blocked", text: `AI Verification failed (${stopReasons.aiBlocked})` };
+      if (stopReasons.rateViolation) return { level: "blocked", text: `Playback speed ${currentRate.toFixed(2)}x exceeds ${MAX_ALLOWED_RATE}x limit` };
+      if (stopReasons.windowBlurred) return { level: "stopped", text: "Browser window lost focus (clicked outside)" };
+      if (!playerIsPlaying) return { level: "stopped", text: "Video is paused" };
+      return null;
+    }
+
+    function updateRecordBanner() {
+      const stop = getActiveStopReason();
+      if (!stop) {
+        recordStrip.className = "record-strip recording";
+        recordStateText.textContent = "● RECORDING VERIFIED PROGRESS — Playing, Tab Visible, Speed OK, Camera Active";
+      } else {
+        recordStrip.className = `record-strip ${stop.level}`;
+        recordStateText.textContent = `■ STOPPED RECORDING — ${stop.text}`;
+      }
+      document.getElementById("mPlayhead").textContent = `${fmtSec(currentPlayhead)} / ${fmtSec(videoDuration)}`;
+      const pct = videoDuration > 0 ? Math.min(100, Math.round((verifiedSecondsTotal / videoDuration) * 100)) : 0;
+      document.getElementById("mVerified").textContent = `${Math.round(verifiedSecondsTotal)}s (${pct}%)`;
+      document.getElementById("mRate").textContent = `${currentRate.toFixed(2)}x (Max ${MAX_ALLOWED_RATE}x)`;
+    }
+
+    function renderBuckets() {
+      if (videoDuration <= 0) return;
+      const count = Math.max(1, Math.ceil(videoDuration / BUCKET_SIZE));
+      const curIdx = Math.floor(currentPlayhead / BUCKET_SIZE);
+      bucketGrid.innerHTML = "";
+      for (let i = 0; i < count; i++) {
+        const div = document.createElement("div");
+        div.className = "bucket" + (verifiedBuckets.has(i) ? " verified" : "") + (i === curIdx ? " current" : "");
+        div.title = `${fmtSec(i * BUCKET_SIZE)} – ${fmtSec(Math.min(videoDuration, (i + 1) * BUCKET_SIZE))} (${verifiedBuckets.has(i) ? "Verified Watched" : "Not Recorded"})`;
+        div.textContent = i + 1;
+        bucketGrid.appendChild(div);
+      }
+    }
+
+    /* ---------------- Unified YouTube / Vimeo / MP4 Player ---------------- */
+    function parseVideoSource(raw) {
+      raw = (raw || "").trim();
+      if (raw === "mp4") return { provider: "mp4", id: "sample" };
+      try {
+        const u = new URL(raw);
+        const host = u.hostname.replace(/^www\./, "");
+        if (host === "youtu.be") {
+          const id = u.pathname.slice(1).split("/")[0];
+          if (id) return { provider: "youtube", id };
+        }
+        if (host === "youtube.com" || host === "m.youtube.com") {
+          const id = u.searchParams.get("v") || (u.pathname.startsWith("/embed/") ? u.pathname.split("/")[2] : null);
+          if (id) return { provider: "youtube", id };
+        }
+        if (host === "vimeo.com" || host === "player.vimeo.com") {
+          const m = u.pathname.match(/\/(?:video\/)?(\d+)/);
+          if (m) return { provider: "vimeo", id: m[1] };
+        }
+      } catch {}
+      return null;
+    }
+
+    function loadScriptOnce(src, checkFn) {
+      if (checkFn()) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = src;
+        s.async = true;
+        s.onload = () => {
+          const poll = setInterval(() => {
+            if (checkFn()) { clearInterval(poll); resolve(); }
+          }, 50);
+          setTimeout(() => { clearInterval(poll); resolve(); }, 6000);
+        };
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+
+    async function mountVideo(sourceStr) {
+      if (activePlayer) {
+        try { activePlayer.destroy(); } catch {}
+        activePlayer = null;
+      }
+      const parsed = parseVideoSource(sourceStr);
+      if (!parsed) {
+        alert("Please enter a valid YouTube or Vimeo URL (or pick a preset).");
+        return;
+      }
+      verifiedBuckets.clear();
+      verifiedSecondsTotal = 0;
+      videoDuration = 0;
+      currentPlayhead = 0;
+      lastTickPlayhead = 0;
+      lastTickWallMs = 0;
+      lastHeartbeatWallMs = 0;
+      playerIsPlaying = false;
+
+      const mount = document.getElementById("playerMount");
+      mount.innerHTML = "";
+      document.getElementById("providerLabel").textContent = `Provider: ${parsed.provider.toUpperCase()}`;
+
+      if (parsed.provider === "mp4") {
+        const vid = document.createElement("video");
+        vid.controls = true;
+        vid.playsInline = true;
+        vid.crossOrigin = "anonymous";
+        vid.src = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
+        mount.appendChild(vid);
+        vid.addEventListener("loadedmetadata", () => { videoDuration = vid.duration || 0; renderBuckets(); updateRecordBanner(); });
+        vid.addEventListener("play", () => onPlayerPlayState(true));
+        vid.addEventListener("pause", () => onPlayerPlayState(false));
+        vid.addEventListener("ratechange", () => onRateChanged(vid.playbackRate));
+        vid.addEventListener("seeked", () => onSeeked(vid.currentTime));
+        activePlayer = {
+          provider: "mp4",
+          play: () => vid.play().catch(() => {}),
+          pause: () => vid.pause(),
+          getTime: () => vid.currentTime || 0,
+          getDuration: () => vid.duration || 0,
+          getRate: () => vid.playbackRate || 1,
+          isPlaying: () => !vid.paused && !vid.ended,
+          destroy: () => { vid.pause(); vid.src = ""; },
+        };
+        logEvent("PLAYER_READY", true, "Direct MP4 loaded");
+      } else if (parsed.provider === "youtube") {
+        await loadScriptOnce("https://www.youtube.com/iframe_api", () => Boolean(window.YT && window.YT.Player));
+        const host = document.createElement("div");
+        mount.appendChild(host);
+        const yt = await new Promise((resolve) => {
+          const p = new window.YT.Player(host, {
+            videoId: parsed.id,
+            playerVars: { modestbranding: 1, rel: 0, playsinline: 1 },
+            events: {
+              onReady: () => resolve(p),
+              onStateChange: (e) => onPlayerPlayState(e.data === window.YT.PlayerState.PLAYING),
+              onPlaybackRateChange: (e) => onRateChanged(e.data),
+            },
+          });
+        });
+        videoDuration = yt.getDuration() || 0;
+        renderBuckets();
+        activePlayer = {
+          provider: "youtube",
+          play: () => yt.playVideo(),
+          pause: () => yt.pauseVideo(),
+          getTime: () => yt.getCurrentTime ? yt.getCurrentTime() : 0,
+          getDuration: () => yt.getDuration ? yt.getDuration() : 0,
+          getRate: () => yt.getPlaybackRate ? yt.getPlaybackRate() : 1,
+          isPlaying: () => yt.getPlayerState && yt.getPlayerState() === window.YT.PlayerState.PLAYING,
+          destroy: () => yt.destroy(),
+        };
+        logEvent("PLAYER_READY", true, `YouTube video ${parsed.id} loaded`);
+      } else if (parsed.provider === "vimeo") {
+        await loadScriptOnce("https://player.vimeo.com/api/player.js", () => Boolean(window.Vimeo && window.Vimeo.Player));
+        const iframe = document.createElement("iframe");
+        iframe.src = `https://player.vimeo.com/video/${parsed.id}?dnt=1`;
+        iframe.allow = "autoplay; fullscreen; picture-in-picture";
+        mount.appendChild(iframe);
+        const vp = new window.Vimeo.Player(iframe);
+        let vmTime = 0, vmDur = 0, vmRate = 1, vmPlaying = false;
+        vp.getDuration().then((d) => { vmDur = d || 0; videoDuration = vmDur; renderBuckets(); updateRecordBanner(); }).catch(() => {});
+        vp.on("timeupdate", (d) => { vmTime = d.seconds || 0; if (d.duration) { vmDur = d.duration; videoDuration = vmDur; } });
+        vp.on("play", () => { vmPlaying = true; onPlayerPlayState(true); });
+        vp.on("pause", () => { vmPlaying = false; onPlayerPlayState(false); });
+        vp.on("ended", () => { vmPlaying = false; onPlayerPlayState(false); });
+        vp.on("playbackratechange", (d) => { vmRate = d.playbackRate || 1; onRateChanged(vmRate); });
+        vp.on("seeked", (d) => { vmTime = d.seconds || 0; onSeeked(vmTime); });
+        activePlayer = {
+          provider: "vimeo",
+          play: () => vp.play().catch(() => {}),
+          pause: () => vp.pause().catch(() => {}),
+          getTime: () => vmTime,
+          getDuration: () => vmDur,
+          getRate: () => vmRate,
+          isPlaying: () => vmPlaying,
+          destroy: () => vp.destroy().catch(() => {}),
+        };
+        logEvent("PLAYER_READY", true, `Vimeo video ${parsed.id} loaded`);
+      }
+      updateRecordBanner();
+    }
+
+    function onPlayerPlayState(playing) {
+      playerIsPlaying = playing;
+      if (playing) {
+        claimTabLease();
+        lastTickPlayhead = activePlayer ? activePlayer.getTime() : currentPlayhead;
+        lastTickWallMs = Date.now();
+        addAuditRow("PLAY", lastTickPlayhead, lastTickPlayhead, currentRate, "RECORDED", "Playback started — recording eligible");
+      } else {
+        addAuditRow("PAUSE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Video paused by user or guard");
+      }
+      updateRecordBanner();
+    }
+
+    function onRateChanged(rate) {
+      currentRate = Number(rate || 1);
+      stopReasons.rateViolation = currentRate > MAX_ALLOWED_RATE;
+      if (stopReasons.rateViolation) {
+        addAuditRow("RATE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `Speed ${currentRate.toFixed(2)}x exceeds ${MAX_ALLOWED_RATE}x cap`);
+      } else {
+        addAuditRow("RATE", currentPlayhead, currentPlayhead, currentRate, "RECORDED", `Playback speed set to ${currentRate.toFixed(2)}x (within cap)`);
+      }
+      updateRecordBanner();
+    }
+
+    function onSeeked(newSec) {
+      const jump = newSec - lastTickPlayhead;
+      if (jump > 4.0) {
+        addAuditRow("SEEK", lastTickPlayhead, newSec, currentRate, "SKIPPED", `Forward jump +${jump.toFixed(1)}s rejected (unverified gap preserved)`);
+      }
+      lastTickPlayhead = newSec;
+      lastTickWallMs = Date.now();
+      currentPlayhead = newSec;
+      renderBuckets();
+      updateRecordBanner();
+    }
+
+    // 1-second watch-progress engine (exact wall-clock plausibility + 10s bucket verification)
+    setInterval(() => {
+      if (!activePlayer) return;
+      const t = activePlayer.getTime();
+      const d = activePlayer.getDuration();
+      if (d > 0 && d !== videoDuration) { videoDuration = d; renderBuckets(); }
+      currentPlayhead = t;
+      currentRate = activePlayer.getRate();
+      stopReasons.rateViolation = currentRate > MAX_ALLOWED_RATE;
+      playerIsPlaying = activePlayer.isPlaying();
+
+      const now = Date.now();
+      const stop = getActiveStopReason();
+
+      if (!stop && lastTickWallMs > 0) {
+        const wallDeltaSec = (now - lastTickWallMs) / 1000;
+        const mediaDeltaSec = t - lastTickPlayhead;
+        const maxPlausible = wallDeltaSec * MAX_ALLOWED_RATE + 1.5;
+
+        if (mediaDeltaSec > maxPlausible) {
+          // Unannounced seek/skip (e.g. YouTube scrub bar)
+          addAuditRow("SKIP", lastTickPlayhead, t, currentRate, "SKIPPED", `Jumped +${mediaDeltaSec.toFixed(1)}s in ${wallDeltaSec.toFixed(1)}s wall-time — NOT credited`);
+        } else if (mediaDeltaSec > 0.1) {
+          verifiedSecondsTotal = Math.min(videoDuration || 1e9, verifiedSecondsTotal + mediaDeltaSec);
+          const bucketIdx = Math.floor(t / BUCKET_SIZE);
+          verifiedBuckets.add(bucketIdx);
+
+          if (now - lastHeartbeatWallMs >= HEARTBEAT_MS) {
+            lastHeartbeatWallMs = now;
+            const segStart = Math.max(0, t - HEARTBEAT_MS / 1000);
+            document.getElementById("mLastRec").textContent = `${fmtSec(segStart)}→${fmtSec(t)}`;
+            addAuditRow("HEARTBEAT", segStart, t, currentRate, "RECORDED", `Verified +${mediaDeltaSec.toFixed(1)}s (wall ${wallDeltaSec.toFixed(1)}s, bucket #${bucketIdx + 1})`);
+          }
+        }
+      }
+      lastTickPlayhead = t;
+      lastTickWallMs = now;
+      renderBuckets();
+      updateRecordBanner();
+    }, 1000);
+
+    /* ---------------- Camera & Phase 2 Forensics ---------------- */
+    function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
     function captureCamB64() {
       if (!camVideo.videoWidth) return null;
@@ -176,6 +605,36 @@
       return c.toDataURL("image/jpeg", 0.85);
     }
 
+    async function captureBurst(count = 5, intervalMs = 300) {
+      const frames = [];
+      for (let i = 0; i < count; i++) {
+        const f = captureCamB64();
+        if (f) frames.push(f);
+        if (i < count - 1) await sleep(intervalMs);
+      }
+      return frames;
+    }
+
+    function computeFrameStdMs() {
+      if (frameTimes.length < 6) return null;
+      const diffs = [];
+      for (let i = 1; i < frameTimes.length; i++) diffs.push(frameTimes[i] - frameTimes[i - 1]);
+      const mean = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+      const variance = diffs.reduce((a, b) => a + (b - mean) ** 2, 0) / diffs.length;
+      return Number(Math.sqrt(variance).toFixed(3));
+    }
+
+    function startFrameTimingProbe() {
+      if (typeof camVideo.requestVideoFrameCallback !== "function") return;
+      const onFrame = (now) => {
+        frameTimes.push(now);
+        if (frameTimes.length > 30) frameTimes.shift();
+        activeTrackMeta.frame_interval_std_ms = computeFrameStdMs();
+        camVideo.requestVideoFrameCallback(onFrame);
+      };
+      camVideo.requestVideoFrameCallback(onFrame);
+    }
+
     function drawOverlay(res) {
       const rect = camVideo.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
@@ -183,32 +642,27 @@
       camOverlay.height = rect.height;
       const ctx = camOverlay.getContext("2d");
       ctx.clearRect(0, 0, camOverlay.width, camOverlay.height);
-
       if (!res || res.face_count === 0 || !res.bbox) {
         ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
         ctx.fillRect(0, 0, camOverlay.width, camOverlay.height);
         ctx.fillStyle = "#fecaca";
         ctx.font = "bold 14px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText("NO FACE DETECTED (WALKED AWAY)", camOverlay.width / 2, camOverlay.height / 2);
+        ctx.fillText("NO FACE DETECTED", camOverlay.width / 2, camOverlay.height / 2);
         return;
       }
-
-      // Mirror X coordinate because video is CSS mirrored (-scaleX)
       const [nx, ny, nw, nh] = res.bbox;
       const x = (1 - nx - nw) * camOverlay.width;
       const y = ny * camOverlay.height;
       const w = nw * camOverlay.width;
       const h = nh * camOverlay.height;
-
       const color = res.verified ? "#10b981" : "#ef4444";
       ctx.strokeStyle = color;
       ctx.lineWidth = 2.5;
       ctx.strokeRect(x, y, w, h);
-
+      const yawStr = res.pose_3d ? `Yaw ${res.pose_3d.yaw_deg >= 0 ? "+" : ""}${res.pose_3d.yaw_deg}°` : "";
       const idTxt = res.similarity_score != null ? `ID ${(res.similarity_score * 100).toFixed(0)}%` : "No ID";
-      const poseTxt = res.head_pose_warning ? "Turned" : "Focused";
-      const label = `${res.status} | ${poseTxt} | ${idTxt}`;
+      const label = `${res.status} | ${yawStr} | ${idTxt}`;
       ctx.font = "bold 11px system-ui";
       const tw = ctx.measureText(label).width + 10;
       ctx.fillStyle = color;
@@ -217,50 +671,161 @@
       ctx.fillText(label, x + 5, Math.max(13, y - 7));
     }
 
-    async function startCamera() {
+    async function startCamera(isReconnect = false) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
         camVideo.srcObject = stream;
+        stopReasons.cameraLost = false;
+        const track = stream.getVideoTracks()[0];
+        if (track) {
+          const settings = track.getSettings ? track.getSettings() : {};
+          activeTrackMeta = {
+            label: track.label || "",
+            device_id: settings.deviceId || "",
+            group_id: settings.groupId || "",
+            frame_interval_std_ms: computeFrameStdMs(),
+            track_reconnected: isReconnect,
+          };
+          track.onended = () => handleCameraDrop("Camera track ended");
+          track.onmute = () => handleCameraDrop("Camera track muted");
+          track.onunmute = () => {
+            if (cameraLostTimer) { clearTimeout(cameraLostTimer); cameraLostTimer = null; }
+            stopReasons.cameraLost = false;
+            logEvent("CAMERA_RESTORED", true, track.label);
+            updateRecordBanner();
+          };
+          logEvent(isReconnect ? "CAMERA_RECONNECTED" : "CAMERA_READY", true, track.label || "Default webcam");
+        }
+        startFrameTimingProbe();
       } catch (e) {
+        stopReasons.cameraLost = true;
         logEvent("CAMERA_UNAVAILABLE", false, e.message);
+        updateRecordBanner();
       }
+    }
+
+    function handleCameraDrop(reason) {
+      logEvent("CAMERA_DROPPED", false, reason);
+      if (cameraLostTimer) clearTimeout(cameraLostTimer);
+      cameraLostTimer = setTimeout(() => {
+        stopReasons.cameraLost = true;
+        activePlayer?.pause();
+        addAuditRow("CAMERA", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Camera unavailable for >5s");
+        updateRecordBanner();
+        if (!modalMode) {
+          openModal("camera_lost", "Playback Paused — Camera Disconnected", "Camera was unavailable for >5s. Reconnect your camera and re-verify.");
+        }
+      }, 5000);
+    }
+
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener("devicechange", () => {
+        logEvent("DEVICE_CHANGE", false, "Media device list changed — checking hot-swap");
+        startCamera(true);
+      });
+    }
+
+    function setPill(id, label, state) {
+      const el = document.getElementById(id);
+      el.textContent = label;
+      el.className = `pill ${state}`;
+    }
+
+    async function runReadinessCheck() {
+      challengeBanner.className = "banner info";
+      challengeBanner.textContent = "Running 3-second Camera Readiness Check — look naturally at the screen...";
+      const frames = await captureBurst(3, 500);
+      if (!frames.length) return;
+      const r = await fetch("/api/v1/readiness", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frames_base64: frames, camera_meta: activeTrackMeta }),
+      });
+      const data = await r.json();
+      const c = data.checks || {};
+      setPill("pFace", `Single Face: ${c.single_face ? "OK" : "FAIL"}`, c.single_face ? "ok" : "err");
+      setPill("pFrame", `Framing: ${c.framing_ok ? "OK" : "ADJUST"}`, c.framing_ok ? "ok" : "warn");
+      setPill("pLight", `Lighting: ${c.lighting_ok ? "OK" : "ADJUST"}`, c.lighting_ok ? "ok" : "warn");
+      setPill("pSharp", `Sharpness: ${c.sharpness_ok ? "OK" : "BLURRY"}`, c.sharpness_ok ? "ok" : "warn");
+      setPill("pLive", `Live Feed: ${c.live_feed_ok ? "OK" : "FROZEN"}`, c.live_feed_ok ? "ok" : "err");
+      setPill("pVcam", `Virtual Cam: ${c.virtual_camera_detected ? "DETECTED" : "NONE"}`, c.virtual_camera_detected ? "warn" : "ok");
+      challengeBanner.className = data.ready ? "banner info" : "banner warn";
+      challengeBanner.textContent = data.ready ? "Camera Readiness PASSED! Baseline captured." : `Camera Readiness Issues: ${(data.issues || []).join(", ")}`;
+      logEvent(data.ready ? "READINESS_OK" : "READINESS_WARN", data.ready, (data.issues || []).join(", ") || "All checks passed");
+    }
+
+    function renderTelemetry(res) {
+      drawOverlay(res);
+      const cnnScore = res.liveness_score != null ? `CNN ${res.liveness_score.toFixed(2)}` : "";
+      document.getElementById("mLive").textContent =
+        `${res.face_count} face(s) · ${res.is_live === true ? "Live" : res.is_live === false ? "Spoof" : "—"} (${cnnScore})`;
+
+      const stepTxt = res.temporal_signals && res.temporal_signals.identity_step_similarity != null
+        ? ` | Step ${(res.temporal_signals.identity_step_similarity * 100).toFixed(0)}%${res.temporal_signals.identity_step_swap_suspected ? " SWAP!" : ""}`
+        : "";
+      document.getElementById("mId").textContent =
+        res.identity_matched === true
+          ? `Match ${(res.similarity_score * 100).toFixed(0)}%${stepTxt}`
+          : res.identity_matched === false
+            ? `Mismatch ${(res.similarity_score * 100).toFixed(0)}%${stepTxt}`
+            : "Not enrolled";
+
+      document.getElementById("mPose").textContent = res.pose_3d
+        ? `Y:${res.pose_3d.yaw_deg}° P:${res.pose_3d.pitch_deg}° R:${res.pose_3d.roll_deg}°`
+        : (res.head_pose_warning || "—");
+
+      const q = res.quality_metrics;
+      const eyeTxt = res.eye_gaze_warning || "Eyes OK";
+      document.getElementById("mQual").textContent = q
+        ? `${eyeTxt} · Blur ${q.laplacian_blur} · Luma ${q.face_luma_mean}`
+        : eyeTxt;
+
+      if (res.burst_motion) {
+        const b = res.burst_motion;
+        const ch = b.challenge_direction ? ` | ${b.challenge_direction.toUpperCase()}: ${b.challenge_passed ? "PASS" : "FAIL"}` : "";
+        document.getElementById("mBurst").textContent =
+          `${b.live_motion_verified ? "LIVE" : "FAIL"} · Diff ${b.mean_pixel_diff} · YawΔ ${b.yaw_span_deg}°${ch}`;
+      }
+
+      if (res.temporal_signals) {
+        const ts = res.temporal_signals;
+        const scenePct = ts.scene_correlation != null ? `${Math.round(ts.scene_correlation * 100)}%` : "—";
+        const loopTxt = ts.replay_loop_detected ? "LOOP!" : "OK";
+        document.getElementById("mTemporal").textContent = `Replay:${loopTxt} · Scene:${scenePct} · Esc:${ts.recommended_escalation}`;
+        camRiskBadge.textContent = `Cam Risk: ${ts.camera_risk_level}`;
+        camRiskBadge.className = `badge ${ts.camera_risk_level === "LOW" ? "ok" : ts.camera_risk_level === "ELEVATED" ? "warn" : "err"}`;
+      }
+
+      statusBadge.textContent = res.status;
+      statusBadge.className = `badge ${res.verified ? "ok" : "err"}`;
+      logEvent(res.status, res.verified, res.reason);
+
+      if (res.verified) {
+        stopReasons.aiBlocked = null;
+      } else {
+        stopReasons.aiBlocked = res.status;
+        addAuditRow("AI_CHECK", currentPlayhead, currentPlayhead, currentRate, "STOPPED", `AI check failed: ${res.status} (${res.reason})`);
+      }
+      updateRecordBanner();
+      activeTrackMeta.track_reconnected = false;
     }
 
     async function enrollFace() {
       const b64 = captureCamB64();
       if (!b64) return alert("Camera not ready yet");
-
-      // Step 1: Calibrate (check 1 face + Focused)
-      const calResp = await fetch("/api/v1/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image_base64: b64, check_liveness: false, check_identity: false, check_gaze_pose: true })
-      });
-      const cal = await calResp.json();
-      drawOverlay(cal);
-      if (cal.face_count !== 1) {
-        logEvent("CALIBRATION_FAILED", false, `Detected ${cal.face_count} face(s). Need exactly 1.`);
-        return;
-      }
-      if (cal.head_pose_warning) {
-        logEvent("CALIBRATION_FAILED", false, `Look straight at camera (${cal.head_pose_warning})`);
-        return;
-      }
-
-      // Step 2: Extract 128-d SFace embedding
       const r = await fetch("/api/v1/extract-embedding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image_base64: b64 })
+        body: JSON.stringify({ image_base64: b64 }),
       });
       const data = await r.json();
       if (data.ok) {
         refEmbedding = data.embedding;
         document.getElementById("refPhotoImg").src = b64;
-        document.getElementById("refStatusText").textContent = "Calibrated & Enrolled";
+        document.getElementById("refStatusText").textContent = "Enrolled (128-d)";
         statusBadge.textContent = "Enrolled (128-d SFace)";
         statusBadge.className = "badge ok";
-        logEvent("ENROLLED", true, "Calibrated (1 face, Focused) & 128-d SFace saved");
+        logEvent("ENROLLED", true, "128-d SFace reference stored");
       } else {
         logEvent(data.error || "ENROLL_FAILED", false, "Ensure 1 clear face is visible");
       }
@@ -272,7 +837,6 @@
       if (!b64) return null;
       checking = true;
       try {
-        const mode = document.getElementById("livenessModeSelect").value;
         const r = await fetch("/api/v1/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -282,36 +846,49 @@
             check_liveness: true,
             check_identity: Boolean(refEmbedding),
             check_gaze_pose: true,
-            liveness_mode: mode,
-            motion_detected: Boolean(prevBbox)
-          })
+            liveness_mode: "passive",
+            session_id: sessionId,
+            camera_meta: activeTrackMeta,
+          }),
         });
         const res = await r.json();
-        drawOverlay(res);
-
-        // Track subtle inter-frame facial movement for hybrid liveness
-        if (res.bbox && prevBbox) {
-          const delta = Math.abs(res.bbox[0] - prevBbox[0]) + Math.abs(res.bbox[1] - prevBbox[1]);
-          prevBbox = delta > 0.001 ? res.bbox : prevBbox;
-        } else if (res.bbox) {
-          prevBbox = res.bbox;
-        } else {
-          prevBbox = null;
+        renderTelemetry(res);
+        if (res.status === "NO_FACE" && document.getElementById("pauseNoFaceToggle").checked && playerIsPlaying && !modalMode) {
+          openModal("no_face", "Playback Paused — No Face Detected", "Return to the camera and click Verify & Resume.");
         }
+        return res;
+      } finally {
+        checking = false;
+      }
+    }
 
-        document.getElementById("mFace").textContent = `${res.face_count} face(s)`;
-        const cnnScore = res.liveness_score != null ? `CNN ${res.liveness_score.toFixed(2)}` : "";
-        document.getElementById("mLive").textContent = res.is_live === true ? `Live (${cnnScore})` : res.is_live === false ? `Spoof (${cnnScore})` : "—";
-        document.getElementById("mId").textContent = res.identity_matched === true ? `Match (${(res.similarity_score * 100).toFixed(0)}%)` : res.identity_matched === false ? `Mismatch (${(res.similarity_score * 100).toFixed(0)}%)` : "Not enrolled";
-        document.getElementById("mPose").textContent = res.head_pose_warning || res.eye_gaze_warning || "Focused";
-        statusBadge.textContent = res.status;
-        statusBadge.className = `badge ${res.verified ? "ok" : "err"}`;
-        logEvent(res.status, res.verified, res.head_pose_warning || res.eye_gaze_warning || res.reason);
-
-        // Auto-pause video when user walks away from camera
-        if (res.status === "NO_FACE" && document.getElementById("pauseNoFaceToggle").checked && !lessonVideo.paused && !modalMode) {
-          openModal("no_face", "Playback Paused — No Face Detected", "You walked away from the camera. Return to the camera and click Verify & Resume.");
-        }
+    async function runBurst(challengeDirection = null) {
+      if (checking) return null;
+      checking = true;
+      try {
+        challengeBanner.className = challengeDirection ? "banner warn" : "banner info";
+        challengeBanner.textContent = challengeDirection
+          ? `3D Challenge: Slowly turn your head slightly ${challengeDirection.toUpperCase()} now (capturing 5 frames)...`
+          : "Capturing 5-frame server motion burst (1.5s)...";
+        const frames = await captureBurst(5, 300);
+        const r = await fetch("/api/v1/verify-burst", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            frames_base64: frames,
+            reference_embedding: refEmbedding,
+            check_liveness: true,
+            check_identity: Boolean(refEmbedding),
+            check_gaze_pose: true,
+            session_id: sessionId,
+            challenge_direction: challengeDirection,
+            camera_meta: activeTrackMeta,
+          }),
+        });
+        const res = await r.json();
+        renderTelemetry(res);
+        challengeBanner.className = res.verified ? "banner info" : "banner warn";
+        challengeBanner.textContent = res.burst_motion ? res.burst_motion.reason : res.reason;
         return res;
       } finally {
         checking = false;
@@ -320,36 +897,54 @@
 
     function openModal(mode, title, desc) {
       modalMode = mode;
-      progressSuspended = true;
-      lessonVideo.pause();
-      progressBadge.textContent = "Progress: Suspended";
-      progressBadge.className = "badge warn";
+      activePlayer?.pause();
       document.getElementById("modalTitle").textContent = title;
       document.getElementById("modalDesc").textContent = desc;
       document.getElementById("modalAlert").style.display = "none";
       document.getElementById("modalBackdrop").classList.add("open");
+      updateRecordBanner();
     }
 
     function closeModal() {
       modalMode = null;
-      progressSuspended = false;
-      progressBadge.textContent = "Progress: Tracking";
-      progressBadge.className = "badge ok";
+      stopReasons.tabHidden = false;
+      stopReasons.aiBlocked = null;
       document.getElementById("modalBackdrop").classList.remove("open");
-      lessonVideo.play().catch(() => {});
+      activePlayer?.play();
+      updateRecordBanner();
     }
 
+    // Event wiring
+    document.getElementById("presetSelect").onchange = (e) => {
+      document.getElementById("videoUrlInput").value = e.target.value;
+      mountVideo(e.target.value);
+    };
+    document.getElementById("loadVideoBtn").onclick = () => mountVideo(document.getElementById("videoUrlInput").value);
+    document.getElementById("claimLeaseBtn").onclick = claimTabLease;
+    document.getElementById("readinessBtn").onclick = runReadinessCheck;
     document.getElementById("enrollBtn").onclick = enrollFace;
     document.getElementById("checkBtn").onclick = runCheck;
-    document.getElementById("triggerModalBtn").onclick = () =>
-      openModal("periodic", "Periodic Presence & Liveness Check", "Playback is paused. Look at your camera and click Verify & Resume.");
+    document.getElementById("burstBtn").onclick = () => runBurst(null);
+    document.getElementById("headTurnBtn").onclick = () => runBurst(Math.random() < 0.5 ? "left" : "right");
+    document.getElementById("resetSessionBtn").onclick = async () => {
+      await fetch("/api/v1/session/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
+      verifiedBuckets.clear();
+      verifiedSecondsTotal = 0;
+      stopReasons.aiBlocked = null;
+      auditTableBody.innerHTML = '<tr><td colspan="5" style="color:var(--sub);">Session reset — press Play to start recording...</td></tr>';
+      renderBuckets();
+      updateRecordBanner();
+      logEvent("SESSION_RESET", true, `New session ${sessionId}`);
+    };
 
     document.getElementById("modalActionBtn").onclick = async () => {
-      if (modalMode === "tab") {
-        closeModal();
-        return;
-      }
-      const res = await runCheck();
+      if (modalMode === "tab") { closeModal(); return; }
+      const res = await runBurst(null);
       if (res && res.verified) {
         closeModal();
       } else {
@@ -360,35 +955,33 @@
     };
 
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden && !lessonVideo.paused) {
+      stopReasons.tabHidden = document.hidden;
+      if (document.hidden && playerIsPlaying) {
+        addAuditRow("TAB", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Browser tab hidden / switched away");
         logEvent("TAB_HIDDEN", false, "Tab switched — playback paused");
-        openModal("tab", "Playback Paused — Tab Switched", "You navigated away from the classroom tab. Video playback and progress were paused.");
+        openModal("tab", "Playback Paused — Tab Switched", "You navigated away from the classroom tab. Playback and progress recording were stopped.");
       }
+      updateRecordBanner();
     });
 
-    lessonVideo.addEventListener("timeupdate", () => {
-      const dur = lessonVideo.duration || 0;
-      const cur = lessonVideo.currentTime || 0;
-      const pct = dur > 0 ? Math.min(100, Math.round((cur / dur) * 100)) : 0;
-      document.getElementById("timeLabel").textContent = `${Math.round(cur)}s / ${Math.round(dur)}s (${pct}%)`;
-      document.getElementById("progressFill").style.width = `${pct}%`;
-      if (!progressSuspended && dur > 0) {
-        for (const cp of CHECKPOINTS) {
-          if (pct >= cp && !sentCheckpoints.has(cp)) {
-            sentCheckpoints.add(cp);
-            syncedPct = cp;
-            document.getElementById("syncedLabel").textContent = `${syncedPct}%`;
-            logEvent(`PROGRESS_${cp}%`, true, `Checkpoint ${cp}% validated`);
-          }
-        }
+    window.addEventListener("blur", () => {
+      stopReasons.windowBlurred = true;
+      if (playerIsPlaying) {
+        addAuditRow("FOCUS", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Browser window lost focus (clicked another app/monitor)");
       }
+      updateRecordBanner();
+    });
+    window.addEventListener("focus", () => {
+      stopReasons.windowBlurred = false;
+      updateRecordBanner();
     });
 
     setInterval(() => {
       if (document.getElementById("autoPoll").checked && !modalMode) runCheck();
-    }, 2000);
+    }, 3000);
 
-    startCamera();
+    mountVideo(document.getElementById("videoUrlInput").value);
+    startCamera(false);
   </script>
 </body>
 </html>

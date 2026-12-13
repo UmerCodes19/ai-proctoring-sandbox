@@ -19,11 +19,21 @@ Provenance (all third-party code remains unmodified in proctoring_repos/):
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import sys
-from dataclasses import dataclass
+import threading
+import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
+
+from .burst_motion import evaluate_burst_motion
+from .camera_quality import compute_frame_diff_score, compute_quality_metrics
+from .pose_gaze import HeadPose3D, estimate_head_pose_3d, evaluate_both_eyes_gaze
+from .session_memory import SessionMemoryStore
+
+logger = logging.getLogger(__name__)
 
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 os.environ.setdefault("KERAS_HOME", str(WORKSPACE_ROOT / "scratch" / "keras_home"))
@@ -90,6 +100,20 @@ def _get_blink_score(blendshapes) -> float:
     return float(max(scores)) if scores else 0.0
 
 
+def _crop_face_roi(image_bgr: np.ndarray, bb, margin: float = 0.20) -> np.ndarray:
+    """Crop the detected face bounding box with padding; fallback to full frame if invalid."""
+    h, w = image_bgr.shape[:2]
+    pad_w = int(bb.width * margin)
+    pad_h = int(bb.height * margin)
+    x1 = max(0, int(bb.origin_x) - pad_w)
+    y1 = max(0, int(bb.origin_y) - pad_h)
+    x2 = min(w, int(bb.origin_x + bb.width) + pad_w)
+    y2 = min(h, int(bb.origin_y + bb.height) + pad_h)
+    if (x2 - x1) < 40 or (y2 - y1) < 40:
+        return image_bgr
+    return image_bgr[y1:y2, x1:x2]
+
+
 def decode_image_base64(image_b64: str) -> Optional[np.ndarray]:
     """Decode a raw base64 or data-URI JPEG/PNG string into a BGR numpy array."""
     if not image_b64:
@@ -122,6 +146,12 @@ class PipelineResult:
     head_pose_warning: Optional[str] = None
     eye_gaze_warning: Optional[str] = None
     reason: str = ""
+    # Additive Phase 2 telemetry fields (all optional for full backward compatibility)
+    pose_3d: Optional[dict] = None
+    gaze_scores: Optional[dict] = None
+    quality_metrics: Optional[dict] = None
+    temporal_signals: Optional[dict] = None
+    burst_motion: Optional[dict] = None
 
 
 class ProctoringPipelineAdapter:
@@ -136,6 +166,11 @@ class ProctoringPipelineAdapter:
         identity_threshold: float = SFACE_COSINE_THRESHOLD,
     ) -> None:
         self.identity_threshold = identity_threshold
+        self._inference_lock = threading.Lock()
+        self.session_memory = SessionMemoryStore(ttl_seconds=3600)
+        self.crop_face_for_liveness = (
+            os.environ.get("PROCTORING_LIVENESS_CROP_FACE", "false").lower() == "true"
+        )
 
         # 1. Faceplugin Open-Source LivenessDetector (unmodified class & weights)
         weights_path = str(FACEPLUGIN_DIR / "weights" / "liveness.hdf5")
@@ -171,23 +206,33 @@ class ProctoringPipelineAdapter:
         self.yunet = cv2.FaceDetectorYN.create(yunet_path, "", (320, 320), 0.6, 0.3, 5000)
         self.sface = cv2.FaceRecognizerSF.create(sface_path, "")
 
+    def _extract_embedding_with_count(
+        self, image_bgr: np.ndarray
+    ) -> tuple[Optional[list[float]], str, int]:
+        """
+        Thread-safe YuNet + SFace extraction returning (embedding, error_code, detected_count).
+        """
+        h, w = image_bgr.shape[:2]
+        with self._inference_lock:
+            self.yunet.setInputSize((w, h))
+            _, faces = self.yunet.detect(image_bgr)
+            if faces is None or len(faces) == 0:
+                return None, "NO_FACE", 0
+            if len(faces) > 1:
+                return None, "MULTIPLE_FACES", int(len(faces))
+
+            aligned = self.sface.alignCrop(image_bgr, faces[0])
+            feat = self.sface.feature(aligned)
+        embedding = feat.flatten().astype(float).tolist()
+        return embedding, "", 1
+
     def extract_embedding(self, image_bgr: np.ndarray) -> tuple[Optional[list[float]], str]:
         """
         Detect a single face and extract its 128-d L2-normalized SFace embedding.
         Returns (embedding_list, error_code_if_any).
         """
-        h, w = image_bgr.shape[:2]
-        self.yunet.setInputSize((w, h))
-        _, faces = self.yunet.detect(image_bgr)
-        if faces is None or len(faces) == 0:
-            return None, "NO_FACE"
-        if len(faces) > 1:
-            return None, "MULTIPLE_FACES"
-
-        aligned = self.sface.alignCrop(image_bgr, faces[0])
-        feat = self.sface.feature(aligned)
-        embedding = feat.flatten().astype(float).tolist()
-        return embedding, ""
+        emb, err, _ = self._extract_embedding_with_count(image_bgr)
+        return emb, err
 
     def match_embeddings(
         self, emb_a: list[float], emb_b: list[float]
@@ -208,20 +253,24 @@ class ProctoringPipelineAdapter:
         check_identity: bool = True,
         check_gaze_pose: bool = True,
         strict_gaze_pose: bool = False,
-        liveness_mode: str = "hybrid",
+        liveness_mode: str = "passive",
         motion_detected: bool = False,
+        session_id: Optional[str] = None,
+        camera_meta: Optional[dict] = None,
     ) -> PipelineResult:
         """
         Run the full multi-stage verification pipeline on a single BGR frame.
         Runs all enabled stages so full telemetry (bbox, pose, liveness, identity)
         is always returned to the caller.
         """
+        t0 = time.perf_counter()
         h, w = image_bgr.shape[:2]
         rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
         # Stage 1: Face Detection (VijayDayakaran blaze_face_short_range.tflite)
-        fd_res = self.face_detector.detect(mp_image)
+        with self._inference_lock:
+            fd_res = self.face_detector.detect(mp_image)
         face_count = len(fd_res.detections)
 
         if face_count == 0:
@@ -250,12 +299,15 @@ class ProctoringPipelineAdapter:
                 reason=multi_warn,
             )
 
-        # Stage 2: Head Pose, Eye-Gaze & Blink (VijayDayakaran FaceLandmarker)
+        # Stage 2: True 3D Head Pose (solvePnP), Both-Eyes Gaze & Blink (MediaPipe FaceLandmarker)
         head_pose_warning = None
         eye_gaze_warning = None
         blink_score = 0.0
+        pose_3d_dict: Optional[dict] = None
+        gaze_scores_dict: Optional[dict] = None
         if check_gaze_pose and self.face_landmarker is not None:
-            lm_res = self.face_landmarker.detect(mp_image)
+            with self._inference_lock:
+                lm_res = self.face_landmarker.detect(mp_image)
             if lm_res.face_landmarks:
                 lm_multi = check_multiple_faces(len(lm_res.face_landmarks))
                 if lm_multi is not None:
@@ -266,30 +318,44 @@ class ProctoringPipelineAdapter:
                         bbox=norm_bbox,
                         reason=lm_multi,
                     )
-                head_pose_warning = _check_head_pose_clean(lm_res.face_landmarks[0])
+                pose_3d = estimate_head_pose_3d(lm_res.face_landmarks[0], w, h)
+                pose_3d_dict = asdict(pose_3d)
+                head_pose_warning = pose_3d.warning or _check_head_pose_clean(
+                    lm_res.face_landmarks[0]
+                )
                 if lm_res.face_blendshapes:
-                    eye_gaze_warning = track_eye(lm_res.face_blendshapes[0])
+                    eye_gaze_warning, gaze_scores_dict = evaluate_both_eyes_gaze(
+                        lm_res.face_blendshapes[0]
+                    )
+                    if eye_gaze_warning is None:
+                        eye_gaze_warning = track_eye(lm_res.face_blendshapes[0])
                     blink_score = _get_blink_score(lm_res.face_blendshapes[0])
 
-        # Stage 3: Liveness / Anti-Spoofing (Faceplugin + optional Hybrid motion/blink)
+        # Stage 2.5: Objective Image Quality Metrics (pure OpenCV, <3ms)
+        quality = compute_quality_metrics(image_bgr, norm_bbox)
+        quality_dict = asdict(quality)
+
+        # Stage 3: Liveness / Anti-Spoofing (Faceplugin passive CNN; never trusts client motion_detected)
         is_live: Optional[bool] = None
         liveness_score: Optional[float] = None
         if check_liveness:
-            live_res = self.liveness_detector.predict(image_bgr)
+            liveness_input = (
+                _crop_face_roi(image_bgr, bb) if self.crop_face_for_liveness else image_bgr
+            )
+            with self._inference_lock:
+                live_res = self.liveness_detector.predict(liveness_input)
             liveness_score = float(live_res.score)
             passive_live = bool(live_res.is_live)
-            if liveness_mode == "hybrid":
-                # Virtual webcams (e.g. DroidCam watermarks) can skew single-frame CNNs;
-                # natural eye blink or verified inter-frame facial motion confirms live presence.
-                is_live = passive_live or (blink_score >= 0.35) or bool(motion_detected)
-            else:
-                is_live = passive_live
+            # Client-supplied motion_detected is untrusted and ignored;
+            # server-verified multi-frame motion is introduced in Phase 2.
+            is_live = passive_live
 
         # Stage 4: 1:1 Face Identity Matching (OpenCV Zoo YuNet + SFace)
         identity_matched: Optional[bool] = None
         similarity_score: Optional[float] = None
+        probe_emb: Optional[list[float]] = None
         if check_identity and reference_embedding is not None:
-            probe_emb, emb_err = self.extract_embedding(image_bgr)
+            probe_emb, emb_err, yunet_count = self._extract_embedding_with_count(image_bgr)
             if emb_err == "" and probe_emb is not None:
                 identity_matched, similarity_score = self.match_embeddings(
                     reference_embedding, probe_emb
@@ -298,13 +364,54 @@ class ProctoringPipelineAdapter:
                 return PipelineResult(
                     status="MULTIPLE_FACES",
                     verified=False,
-                    face_count=2,
+                    face_count=max(face_count, yunet_count),
                     bbox=norm_bbox,
                     is_live=is_live,
                     liveness_score=liveness_score,
                     blink_score=blink_score,
+                    pose_3d=pose_3d_dict,
+                    gaze_scores=gaze_scores_dict,
+                    quality_metrics=quality_dict,
                     reason="Multiple faces detected during identity matching.",
                 )
+            else:
+                # Fail closed (non-punitive TECHNICAL_ERROR) instead of fail-open VERIFIED
+                logger.info(
+                    "verify_frame stage4 alignment_failed err=%s elapsed_ms=%.1f",
+                    emb_err,
+                    (time.perf_counter() - t0) * 1000.0,
+                )
+                return PipelineResult(
+                    status="TECHNICAL_ERROR",
+                    verified=False,
+                    face_count=face_count,
+                    bbox=norm_bbox,
+                    is_live=is_live,
+                    liveness_score=liveness_score,
+                    blink_score=blink_score,
+                    identity_matched=None,
+                    similarity_score=None,
+                    head_pose_warning=head_pose_warning,
+                    eye_gaze_warning=eye_gaze_warning,
+                    pose_3d=pose_3d_dict,
+                    gaze_scores=gaze_scores_dict,
+                    quality_metrics=quality_dict,
+                    reason="Face detected but identity alignment failed; please adjust lighting or framing.",
+                )
+
+        # Stage 4.5: Session Temporal Forensics (Replay loop, Identity Drift, Scene Continuity, Virtual Cam)
+        temporal_dict: Optional[dict] = None
+        if session_id:
+            temporal = self.session_memory.evaluate_and_update(
+                session_id=session_id,
+                image_bgr=image_bgr,
+                norm_bbox=norm_bbox,
+                probe_embedding=probe_emb,
+                enroll_similarity=similarity_score,
+                quality_ok=quality.quality_ok,
+                camera_meta=camera_meta,
+            )
+            temporal_dict = asdict(temporal)
 
         # Final Verdict (all telemetry populated above)
         if check_liveness and is_live is False:
@@ -320,6 +427,10 @@ class ProctoringPipelineAdapter:
                 similarity_score=similarity_score,
                 head_pose_warning=head_pose_warning,
                 eye_gaze_warning=eye_gaze_warning,
+                pose_3d=pose_3d_dict,
+                gaze_scores=gaze_scores_dict,
+                quality_metrics=quality_dict,
+                temporal_signals=temporal_dict,
                 reason=f"Presentation attack / spoof detected (CNN score={liveness_score:.4f}).",
             )
 
@@ -336,6 +447,10 @@ class ProctoringPipelineAdapter:
                 similarity_score=similarity_score,
                 head_pose_warning=head_pose_warning,
                 eye_gaze_warning=eye_gaze_warning,
+                pose_3d=pose_3d_dict,
+                gaze_scores=gaze_scores_dict,
+                quality_metrics=quality_dict,
+                temporal_signals=temporal_dict,
                 reason=f"Face identity mismatch (similarity={similarity_score:.4f}).",
             )
 
@@ -352,9 +467,17 @@ class ProctoringPipelineAdapter:
                 similarity_score=similarity_score,
                 head_pose_warning=head_pose_warning,
                 eye_gaze_warning=eye_gaze_warning,
+                pose_3d=pose_3d_dict,
+                gaze_scores=gaze_scores_dict,
+                quality_metrics=quality_dict,
+                temporal_signals=temporal_dict,
                 reason=head_pose_warning or eye_gaze_warning or "Looking away",
             )
 
+        logger.info(
+            "verify_frame status=VERIFIED elapsed_ms=%.1f",
+            (time.perf_counter() - t0) * 1000.0,
+        )
         return PipelineResult(
             status="VERIFIED",
             verified=True,
@@ -367,5 +490,171 @@ class ProctoringPipelineAdapter:
             similarity_score=similarity_score,
             head_pose_warning=head_pose_warning,
             eye_gaze_warning=eye_gaze_warning,
+            pose_3d=pose_3d_dict,
+            gaze_scores=gaze_scores_dict,
+            quality_metrics=quality_dict,
+            temporal_signals=temporal_dict,
             reason="Verification passed.",
         )
+
+    def check_readiness(
+        self,
+        frames_bgr: list[np.ndarray],
+        camera_meta: Optional[dict] = None,
+    ) -> dict:
+        """
+        Pre-flight 3-second Camera Readiness Check:
+        Verifies single centered face, readable lighting, sharpness, and live moving feed.
+        """
+        if not frames_bgr:
+            return {"ready": False, "checks": {}, "issues": ["NO_FRAMES"], "quality_metrics": None}
+
+        last_img = frames_bgr[-1]
+        h, w = last_img.shape[:2]
+        rgb = cv2.cvtColor(last_img, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        with self._inference_lock:
+            fd_res = self.face_detector.detect(mp_image)
+        face_count = len(fd_res.detections)
+
+        norm_bbox = None
+        if face_count >= 1:
+            bb = fd_res.detections[0].bounding_box
+            norm_bbox = [
+                round(max(0.0, bb.origin_x / max(1, w)), 4),
+                round(max(0.0, bb.origin_y / max(1, h)), 4),
+                round(min(1.0, bb.width / max(1, w)), 4),
+                round(min(1.0, bb.height / max(1, h)), 4),
+            ]
+
+        quality = compute_quality_metrics(last_img, norm_bbox)
+        live_feed_diff = (
+            float(
+                np.mean(
+                    [
+                        compute_frame_diff_score(frames_bgr[i - 1], frames_bgr[i])
+                        for i in range(1, len(frames_bgr))
+                    ]
+                )
+            )
+            if len(frames_bgr) >= 2
+            else 1.0
+        )
+
+        issues = list(quality.issues)
+        if face_count == 0:
+            issues.append("NO_FACE")
+        elif face_count > 1:
+            issues.append("MULTIPLE_FACES")
+        if len(frames_bgr) >= 2 and live_feed_diff < 0.5:
+            issues.append("FROZEN_CAMERA_FEED")
+
+        cam = camera_meta or {}
+        label = str(cam.get("label") or "").lower()
+        from .session_memory import VIRTUAL_CAM_KEYWORDS
+
+        virtual_cam = any(kw in label for kw in VIRTUAL_CAM_KEYWORDS)
+
+        checks = {
+            "single_face": face_count == 1,
+            "framing_ok": "FACE_OFF_CENTER" not in issues and "FACE_TOO_SMALL" not in issues and face_count == 1,
+            "lighting_ok": "LOW_LIGHTING" not in issues and "OVEREXPOSED" not in issues and "STRONG_BACKLIGHT" not in issues,
+            "sharpness_ok": "BLURRY_CAMERA" not in issues,
+            "live_feed_ok": "FROZEN_CAMERA_FEED" not in issues,
+            "virtual_camera_detected": virtual_cam,
+        }
+        ready = (
+            checks["single_face"]
+            and checks["framing_ok"]
+            and checks["lighting_ok"]
+            and checks["sharpness_ok"]
+            and checks["live_feed_ok"]
+        )
+        return {
+            "ready": ready,
+            "face_count": face_count,
+            "bbox": norm_bbox,
+            "live_feed_diff": round(live_feed_diff, 3),
+            "checks": checks,
+            "issues": issues,
+            "quality_metrics": asdict(quality),
+        }
+
+    def verify_burst(
+        self,
+        frames_bgr: list[np.ndarray],
+        reference_embedding: Optional[list[float]] = None,
+        check_liveness: bool = True,
+        check_identity: bool = True,
+        check_gaze_pose: bool = True,
+        session_id: Optional[str] = None,
+        challenge_direction: Optional[str] = None,
+        camera_meta: Optional[dict] = None,
+    ) -> PipelineResult:
+        """
+        Server-verified 3–5 frame micro-burst verification:
+        Computes 3D landmark parallax, optional active 3D head-turn challenge,
+        and runs full liveness/identity/temporal verification on the sharpest frame.
+        """
+        if not frames_bgr:
+            return PipelineResult(
+                status="TECHNICAL_ERROR",
+                verified=False,
+                face_count=0,
+                reason="No decodable frames in burst.",
+            )
+
+        poses: list[Optional[HeadPose3D]] = []
+        landmarks_list: list[Optional[object]] = []
+        blink_scores: list[float] = []
+        sharpness_scores: list[float] = []
+
+        for img in frames_bgr:
+            fh, fw = img.shape[:2]
+            sharpness_scores.append(compute_quality_metrics(img).laplacian_blur)
+            if self.face_landmarker is not None:
+                rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                with self._inference_lock:
+                    lm_res = self.face_landmarker.detect(mp_img)
+                if lm_res.face_landmarks:
+                    lm0 = lm_res.face_landmarks[0]
+                    landmarks_list.append(lm0)
+                    poses.append(estimate_head_pose_3d(lm0, fw, fh))
+                    bs0 = lm_res.face_blendshapes[0] if lm_res.face_blendshapes else None
+                    blink_scores.append(_get_blink_score(bs0))
+                    continue
+            landmarks_list.append(None)
+            poses.append(None)
+            blink_scores.append(0.0)
+
+        burst_res = evaluate_burst_motion(
+            frames_bgr=frames_bgr,
+            poses=poses,
+            landmarks_list=landmarks_list,
+            blink_scores=blink_scores,
+            challenge_direction=challenge_direction,
+        )
+
+        # Pick sharpest frame in burst for CNN liveness + SFace identity + temporal update
+        best_idx = int(np.argmax(sharpness_scores))
+        base_res = self.verify_frame(
+            image_bgr=frames_bgr[best_idx],
+            reference_embedding=reference_embedding,
+            check_liveness=check_liveness,
+            check_identity=check_identity,
+            check_gaze_pose=check_gaze_pose,
+            strict_gaze_pose=False,
+            liveness_mode="passive",
+            session_id=session_id,
+            camera_meta=camera_meta,
+        )
+        base_res.burst_motion = asdict(burst_res)
+
+        # If server-side burst motion or active head-turn challenge failed, override to SPOOF_DETECTED
+        if not burst_res.live_motion_verified and base_res.status == "VERIFIED":
+            base_res.status = "SPOOF_DETECTED"
+            base_res.verified = False
+            base_res.is_live = False
+            base_res.reason = burst_res.reason
+        return base_res

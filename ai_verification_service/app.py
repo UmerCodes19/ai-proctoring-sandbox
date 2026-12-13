@@ -7,17 +7,80 @@ Run standalone:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import logging
+import math
 import os
+import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .adapters import ProctoringPipelineAdapter, decode_image_base64
+
+logger = logging.getLogger(__name__)
+MAX_IMAGE_BASE64_LEN = 5_000_000
+SIGNATURE_MAX_SKEW_SECONDS = 60
+
+
+def _get_shared_secret() -> str:
+    return os.environ.get("AI_SERVICE_SHARED_SECRET", "").strip()
+
+
+def _is_prod_env() -> bool:
+    return os.environ.get("AI_SERVICE_ENV", "dev").strip().lower() == "prod"
+
+
+def _is_sandbox_enabled() -> bool:
+    raw = os.environ.get("AI_SANDBOX_ENABLED")
+    if raw is not None:
+        return raw.strip().lower() in ("1", "true", "yes")
+    return not _is_prod_env()
+
+
+async def verify_service_hmac(request: Request) -> None:
+    """
+    Verify HMAC-SHA256 service-to-service signature when AI_SERVICE_SHARED_SECRET is set.
+    Header contract:
+      X-AI-Service-Timestamp: Unix epoch seconds (int)
+      X-AI-Service-Signature: hex(HMAC-SHA256(secret, f"{ts}.{raw_body}"))
+    """
+    secret = _get_shared_secret()
+    if not secret:
+        if _is_prod_env():
+            raise HTTPException(
+                status_code=503,
+                detail="AI service authentication misconfigured.",
+            )
+        return
+
+    ts_header = request.headers.get("X-AI-Service-Timestamp", "").strip()
+    sig_header = request.headers.get("X-AI-Service-Signature", "").strip()
+    if not ts_header or not sig_header:
+        raise HTTPException(status_code=401, detail="Missing service authentication headers.")
+
+    try:
+        ts_val = int(ts_header)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid service timestamp header.")
+
+    if abs(int(time.time()) - ts_val) > SIGNATURE_MAX_SKEW_SECONDS:
+        raise HTTPException(status_code=401, detail="Expired service request timestamp.")
+
+    raw_body = await request.body()
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        ts_header.encode("utf-8") + b"." + raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, sig_header):
+        raise HTTPException(status_code=401, detail="Invalid service signature.")
 
 _pipeline: Optional[ProctoringPipelineAdapter] = None
 
@@ -36,6 +99,8 @@ def get_pipeline() -> ProctoringPipelineAdapter:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if _is_prod_env() and not _get_shared_secret():
+        raise RuntimeError("AI_SERVICE_SHARED_SECRET must be set when AI_SERVICE_ENV=prod.")
     get_pipeline()
     yield
 
@@ -48,7 +113,7 @@ app = FastAPI(
 
 
 class ExtractEmbeddingRequest(BaseModel):
-    image_base64: str = Field(..., min_length=1)
+    image_base64: str = Field(..., min_length=1, max_length=MAX_IMAGE_BASE64_LEN)
 
 
 class ExtractEmbeddingResponse(BaseModel):
@@ -58,14 +123,58 @@ class ExtractEmbeddingResponse(BaseModel):
 
 
 class VerifyRequest(BaseModel):
-    image_base64: str = Field(..., min_length=1)
+    image_base64: str = Field(..., min_length=1, max_length=MAX_IMAGE_BASE64_LEN)
     reference_embedding: Optional[list[float]] = None
     check_liveness: bool = True
     check_identity: bool = True
     check_gaze_pose: bool = True
     strict_gaze_pose: bool = False
-    liveness_mode: str = "hybrid"
+    liveness_mode: str = "passive"
     motion_detected: bool = False
+    session_id: Optional[str] = Field(default=None, max_length=128)
+    camera_meta: Optional[dict] = None
+
+    @field_validator("reference_embedding")
+    @classmethod
+    def validate_reference_embedding(cls, v: Optional[list[float]]) -> Optional[list[float]]:
+        if v is None:
+            return None
+        if len(v) != 128:
+            raise ValueError("reference_embedding must have exactly 128 float values.")
+        if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in v):
+            raise ValueError("reference_embedding must contain only finite numbers.")
+        return v
+
+
+class ReadinessRequest(BaseModel):
+    frames_base64: list[str] = Field(..., min_length=1, max_length=5)
+    camera_meta: Optional[dict] = None
+
+
+class VerifyBurstRequest(BaseModel):
+    frames_base64: list[str] = Field(..., min_length=2, max_length=6)
+    reference_embedding: Optional[list[float]] = None
+    check_liveness: bool = True
+    check_identity: bool = True
+    check_gaze_pose: bool = True
+    session_id: Optional[str] = Field(default=None, max_length=128)
+    challenge_direction: Optional[str] = Field(default=None, pattern="^(left|right)$")
+    camera_meta: Optional[dict] = None
+
+    @field_validator("reference_embedding")
+    @classmethod
+    def validate_reference_embedding(cls, v: Optional[list[float]]) -> Optional[list[float]]:
+        if v is None:
+            return None
+        if len(v) != 128:
+            raise ValueError("reference_embedding must have exactly 128 float values.")
+        if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in v):
+            raise ValueError("reference_embedding must contain only finite numbers.")
+        return v
+
+
+class SessionResetRequest(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=128)
 
 
 class VerifyResponse(BaseModel):
@@ -81,11 +190,18 @@ class VerifyResponse(BaseModel):
     head_pose_warning: Optional[str] = None
     eye_gaze_warning: Optional[str] = None
     reason: str = ""
+    pose_3d: Optional[dict] = None
+    gaze_scores: Optional[dict] = None
+    quality_metrics: Optional[dict] = None
+    temporal_signals: Optional[dict] = None
+    burst_motion: Optional[dict] = None
 
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/dev-sandbox", response_class=HTMLResponse)
 def dev_sandbox():
+    if not _is_sandbox_enabled():
+        raise HTTPException(status_code=404, detail="Not found.")
     html_path = Path(__file__).resolve().parent / "dev_sandbox.html"
     return HTMLResponse(content=html_path.read_text(encoding="utf-8"))
 
@@ -106,19 +222,31 @@ def health():
     }
 
 
-@app.post("/api/v1/extract-embedding", response_model=ExtractEmbeddingResponse)
+@app.post(
+    "/api/v1/extract-embedding",
+    response_model=ExtractEmbeddingResponse,
+    dependencies=[Depends(verify_service_hmac)],
+)
 def extract_embedding(payload: ExtractEmbeddingRequest):
     img = decode_image_base64(payload.image_base64)
     if img is None:
         raise HTTPException(status_code=400, detail="Invalid or unreadable image.")
     pipeline = get_pipeline()
-    emb, err = pipeline.extract_embedding(img)
+    try:
+        emb, err = pipeline.extract_embedding(img)
+    except Exception as exc:
+        logger.warning("extract_embedding inference error: %s", type(exc).__name__)
+        return ExtractEmbeddingResponse(ok=False, embedding=None, error="TECHNICAL_ERROR")
     if err:
         return ExtractEmbeddingResponse(ok=False, embedding=None, error=err)
     return ExtractEmbeddingResponse(ok=True, embedding=emb, error="")
 
 
-@app.post("/api/v1/verify", response_model=VerifyResponse)
+@app.post(
+    "/api/v1/verify",
+    response_model=VerifyResponse,
+    dependencies=[Depends(verify_service_hmac)],
+)
 def verify(payload: VerifyRequest):
     img = decode_image_base64(payload.image_base64)
     if img is None:
@@ -129,14 +257,96 @@ def verify(payload: VerifyRequest):
             reason="Invalid or undecodable image payload.",
         )
     pipeline = get_pipeline()
-    result = pipeline.verify_frame(
-        image_bgr=img,
-        reference_embedding=payload.reference_embedding,
-        check_liveness=payload.check_liveness,
-        check_identity=payload.check_identity,
-        check_gaze_pose=payload.check_gaze_pose,
-        strict_gaze_pose=payload.strict_gaze_pose,
-        liveness_mode=payload.liveness_mode,
-        motion_detected=payload.motion_detected,
-    )
+    try:
+        result = pipeline.verify_frame(
+            image_bgr=img,
+            reference_embedding=payload.reference_embedding,
+            check_liveness=payload.check_liveness,
+            check_identity=payload.check_identity,
+            check_gaze_pose=payload.check_gaze_pose,
+            strict_gaze_pose=payload.strict_gaze_pose,
+            liveness_mode=payload.liveness_mode,
+            motion_detected=payload.motion_detected,
+            session_id=payload.session_id,
+            camera_meta=payload.camera_meta,
+        )
+    except Exception as exc:
+        logger.warning("verify inference error: %s", type(exc).__name__)
+        return VerifyResponse(
+            status="TECHNICAL_ERROR",
+            verified=False,
+            face_count=0,
+            reason="Internal verification error.",
+        )
     return VerifyResponse(**asdict(result))
+
+
+@app.post(
+    "/api/v1/readiness",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def camera_readiness(payload: ReadinessRequest):
+    frames = []
+    for b64 in payload.frames_base64:
+        if len(b64) > MAX_IMAGE_BASE64_LEN:
+            raise HTTPException(status_code=413, detail="Frame payload too large.")
+        img = decode_image_base64(b64)
+        if img is not None:
+            frames.append(img)
+    if not frames:
+        raise HTTPException(status_code=400, detail="No decodable frames provided.")
+    pipeline = get_pipeline()
+    return pipeline.check_readiness(frames, camera_meta=payload.camera_meta)
+
+
+@app.post(
+    "/api/v1/verify-burst",
+    response_model=VerifyResponse,
+    dependencies=[Depends(verify_service_hmac)],
+)
+def verify_burst(payload: VerifyBurstRequest):
+    frames = []
+    for b64 in payload.frames_base64:
+        if len(b64) > MAX_IMAGE_BASE64_LEN:
+            raise HTTPException(status_code=413, detail="Frame payload too large.")
+        img = decode_image_base64(b64)
+        if img is not None:
+            frames.append(img)
+    if len(frames) < 2:
+        return VerifyResponse(
+            status="TECHNICAL_ERROR",
+            verified=False,
+            face_count=0,
+            reason="At least 2 decodable frames are required for burst verification.",
+        )
+    pipeline = get_pipeline()
+    try:
+        result = pipeline.verify_burst(
+            frames_bgr=frames,
+            reference_embedding=payload.reference_embedding,
+            check_liveness=payload.check_liveness,
+            check_identity=payload.check_identity,
+            check_gaze_pose=payload.check_gaze_pose,
+            session_id=payload.session_id,
+            challenge_direction=payload.challenge_direction,
+            camera_meta=payload.camera_meta,
+        )
+    except Exception as exc:
+        logger.warning("verify_burst inference error: %s", type(exc).__name__)
+        return VerifyResponse(
+            status="TECHNICAL_ERROR",
+            verified=False,
+            face_count=0,
+            reason="Internal burst verification error.",
+        )
+    return VerifyResponse(**asdict(result))
+
+
+@app.post(
+    "/api/v1/session/reset",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def reset_session_memory(payload: SessionResetRequest):
+    pipeline = get_pipeline()
+    pipeline.session_memory.reset(payload.session_id)
+    return {"ok": True, "session_id": payload.session_id}
