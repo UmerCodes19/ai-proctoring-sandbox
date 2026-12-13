@@ -75,13 +75,22 @@ class TestPhase2Modules(unittest.TestCase):
         self.assertIsInstance(pose, HeadPose3D)
         self.assertLess(abs(pose.yaw_deg), 20.0)
 
-        bs_down = [
+        # Mild downward glance (looking at laptop screen/notes) should NOT trigger warning
+        bs_mild_down = [
             SimpleNamespace(category_name="eyeLookDownLeft", score=0.72),
             SimpleNamespace(category_name="eyeLookDownRight", score=0.70),
         ]
+        warn_mild, _ = evaluate_both_eyes_gaze(bs_mild_down)
+        self.assertIsNone(warn_mild)
+
+        # Strong downward gaze (> 0.82) triggers advisory indicator
+        bs_down = [
+            SimpleNamespace(category_name="eyeLookDownLeft", score=0.88),
+            SimpleNamespace(category_name="eyeLookDownRight", score=0.86),
+        ]
         warn, scores = evaluate_both_eyes_gaze(bs_down)
         self.assertEqual(warn, "Eyes Oriented Down")
-        self.assertGreater(scores["down"], 0.65)
+        self.assertGreater(scores["down"], 0.82)
 
     def test_burst_motion_catches_static_photo_and_verifies_head_turn(self):
         static_frame = _make_textured_frame(seed=42, brightness=130)

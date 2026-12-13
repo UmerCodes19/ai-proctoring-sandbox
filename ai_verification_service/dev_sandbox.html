@@ -1071,18 +1071,28 @@
         document.getElementById("mCausal").textContent = `${dm.causal_root_cause} · ${dm.stratum}`;
       }
 
-      if (anomalies.length > 0) {
-        const isEnrollReq = anomalies[0].code === "ENROLLMENT_REQUIRED";
-        const summary = anomalies.map((a) => a.label).join(" + ");
-        statusBadge.textContent = isEnrollReq ? "Enrollment Required" : anomalies[0].label;
+      const blocking = anomalies.filter((a) => a.color === "#ef4444" || a.code === "ENROLLMENT_REQUIRED");
+      const advisories = anomalies.filter((a) => a.color === "#f59e0b" && a.code !== "ENROLLMENT_REQUIRED");
+
+      if (blocking.length > 0) {
+        const isEnrollReq = blocking[0].code === "ENROLLMENT_REQUIRED";
+        const summary = blocking.map((a) => a.label).join(" + ");
+        statusBadge.textContent = isEnrollReq ? "Enrollment Required" : blocking[0].label;
         statusBadge.className = isEnrollReq ? "badge warn" : "badge err";
         stopReasons.aiBlocked = summary;
-        logEvent(anomalies[0].code, false, summary);
+        logEvent(blocking[0].code, false, summary);
 
         if (!isEnrollReq && document.getElementById("pauseAnomalyToggle").checked && playerIsPlaying) {
           addAuditRow("AI_GUARD", currentPlayhead, currentPlayhead, currentRate, "STOPPED", summary);
-          showPauseOverlay(`Video Paused — ${anomalies[0].label}`, res.reason || summary);
+          showPauseOverlay(`Video Paused — ${blocking[0].label}`, res.reason || summary);
         }
+      } else if (advisories.length > 0) {
+        // Amber advisory indicators only — NEVER pause video or stop watch progress
+        const advSummary = advisories.map((a) => a.label).join(" + ");
+        statusBadge.textContent = `Verified · ${advisories[0].label}`;
+        statusBadge.className = "badge warn";
+        stopReasons.aiBlocked = null;
+        logEvent("ADVISORY", true, advSummary);
       } else {
         statusBadge.textContent = "Verified";
         statusBadge.className = "badge ok";
@@ -1290,7 +1300,7 @@
             check_liveness: true,
             check_identity: true,
             check_gaze_pose: true,
-            strict_gaze_pose: true,
+            strict_gaze_pose: false,
             liveness_mode: "passive",
             session_id: sessionId,
             camera_meta: activeTrackMeta,

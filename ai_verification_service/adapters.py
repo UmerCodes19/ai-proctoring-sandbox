@@ -334,8 +334,6 @@ class ProctoringPipelineAdapter:
                     eye_gaze_warning, gaze_scores_dict = evaluate_both_eyes_gaze(
                         lm_res.face_blendshapes[0]
                     )
-                    if eye_gaze_warning is None:
-                        eye_gaze_warning = track_eye(lm_res.face_blendshapes[0])
                     blink_score = _get_blink_score(lm_res.face_blendshapes[0])
 
         # Stage 2.5: Objective Image Quality Metrics (pure OpenCV, <3ms)

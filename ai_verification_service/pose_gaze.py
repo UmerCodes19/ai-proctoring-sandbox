@@ -134,13 +134,13 @@ def evaluate_both_eyes_gaze(blendshapes) -> tuple[Optional[str], dict[str, float
     }
 
     warning: Optional[str] = None
-    if look_left > 0.55:
+    if look_left > 0.60:
         warning = "Eyes Oriented Left"
-    elif look_right > 0.55:
+    elif look_right > 0.60:
         warning = "Eyes Oriented Right"
-    elif look_up > 0.50:
+    elif look_up > 0.58:
         warning = "Eyes Oriented Up"
-    elif look_down > 0.65:
+    elif look_down > 0.82:
         warning = "Eyes Oriented Down"
 
     return warning, scores
