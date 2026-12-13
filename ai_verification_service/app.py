@@ -18,11 +18,14 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from .adapters import ProctoringPipelineAdapter, decode_image_base64
+from .watch_integrity import WatchIntegrityStore
+
+_watch_store = WatchIntegrityStore()
 
 logger = logging.getLogger(__name__)
 MAX_IMAGE_BASE64_LEN = 5_000_000
@@ -175,6 +178,32 @@ class VerifyBurstRequest(BaseModel):
 
 class SessionResetRequest(BaseModel):
     session_id: str = Field(..., min_length=1, max_length=128)
+
+
+class WatchLeaseAcquireRequest(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=128)
+    video_id: str = Field(..., min_length=1, max_length=128)
+    client_tab_id: str = Field(..., min_length=1, max_length=128)
+
+
+class WatchHeartbeatRequest(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=128)
+    video_id: str = Field(..., min_length=1, max_length=128)
+    lease_epoch: int = Field(..., ge=1)
+    position_seconds: float = Field(..., ge=0.0)
+    duration_seconds: float = Field(default=0.0, ge=0.0)
+    playback_rate: float = Field(default=1.0, ge=0.1, le=16.0)
+    client_wall_delta_ms: Optional[float] = Field(default=None, ge=0.0)
+    raf_hz: Optional[float] = Field(default=None, ge=0.0)
+    tab_visible: bool = True
+    window_focused: bool = True
+    io_visible: Optional[bool] = None
+    proctoring_status: str = Field(default="VERIFIED", max_length=40)
+
+
+class WatchResetRequest(BaseModel):
+    user_id: str = Field(..., min_length=1, max_length=128)
+    video_id: str = Field(..., min_length=1, max_length=128)
 
 
 class VerifyResponse(BaseModel):
@@ -350,3 +379,63 @@ def reset_session_memory(payload: SessionResetRequest):
     pipeline = get_pipeline()
     pipeline.session_memory.reset(payload.session_id)
     return {"ok": True, "session_id": payload.session_id}
+
+
+@app.post(
+    "/api/v1/watch/lease/acquire",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def watch_acquire_lease(payload: WatchLeaseAcquireRequest):
+    lease = _watch_store.acquire_lease(
+        user_id=payload.user_id,
+        video_id=payload.video_id,
+        client_tab_id=payload.client_tab_id,
+    )
+    return {
+        "user_id": lease.user_id,
+        "video_id": lease.video_id,
+        "lease_epoch": lease.lease_epoch,
+        "expires_in": _watch_store.lease_ttl_seconds,
+    }
+
+
+@app.post(
+    "/api/v1/watch/heartbeat",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def watch_heartbeat(payload: WatchHeartbeatRequest):
+    outcome = _watch_store.record_heartbeat(
+        user_id=payload.user_id,
+        video_id=payload.video_id,
+        lease_epoch=payload.lease_epoch,
+        position_seconds=payload.position_seconds,
+        duration_seconds=payload.duration_seconds,
+        playback_rate=payload.playback_rate,
+        client_wall_delta_ms=payload.client_wall_delta_ms,
+        raf_hz=payload.raf_hz,
+        tab_visible=payload.tab_visible,
+        window_focused=payload.window_focused,
+        io_visible=payload.io_visible,
+        proctoring_status=payload.proctoring_status,
+    )
+    return JSONResponse(status_code=outcome.http_status, content=asdict(outcome))
+
+
+@app.get(
+    "/api/v1/watch/state",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def watch_get_state(
+    user_id: str = Query(..., min_length=1, max_length=128),
+    video_id: str = Query(..., min_length=1, max_length=128),
+):
+    return _watch_store.get_state(user_id=user_id, video_id=video_id)
+
+
+@app.post(
+    "/api/v1/watch/reset",
+    dependencies=[Depends(verify_service_hmac)],
+)
+def watch_reset(payload: WatchResetRequest):
+    _watch_store.reset(user_id=payload.user_id, video_id=payload.video_id)
+    return {"ok": True, "user_id": payload.user_id, "video_id": payload.video_id}

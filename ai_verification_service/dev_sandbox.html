@@ -118,18 +118,27 @@
 
         <div class="row" style="justify-content:space-between;">
           <span style="font-size:11px;color:var(--sub);">
-            <strong style="color:var(--text);">10s Verified Watch Buckets</strong> (Green = verified watched · Gray = unwatched or skipped)
+            <strong style="color:var(--text);">Server-Verified 10s Watch Buckets</strong> (Green = server verified · Gray = unwatched/skipped)
           </span>
           <div class="row" style="margin:0;">
             <label style="font-size:11px;color:var(--sub);">
               <input type="checkbox" id="pauseNoFaceToggle" checked /> Pause on No Face
             </label>
-            <button type="button" class="sec" id="claimLeaseBtn" style="padding:4px 8px;font-size:11px;">Claim Tab Lease</button>
+            <button type="button" class="sec" id="resumePosBtn" style="padding:4px 8px;font-size:11px;display:none;">Resume @ 0:00</button>
+            <button type="button" class="sec" id="claimLeaseBtn" style="padding:4px 8px;font-size:11px;">Claim Server Lease</button>
             <button type="button" class="sec" id="resetSessionBtn" style="padding:4px 8px;font-size:11px;">Reset All</button>
           </div>
         </div>
         <div class="bucket-grid" id="bucketGrid">
           <span style="font-size:11px;color:var(--sub);">Press Play to populate 10-second watch buckets...</span>
+        </div>
+
+        <div class="row" style="margin-top:8px;padding:7px 9px;background:rgba(15,23,42,.55);border:1px solid var(--muted);border-radius:8px;">
+          <span style="font-size:11px;color:var(--sub);font-weight:600;">Test Server Anti-Cheat:</span>
+          <button type="button" class="warn" id="simSpeedBtn" style="padding:4px 8px;font-size:11px;">Simulate 2.5x Hack</button>
+          <button type="button" class="warn" id="simClockBtn" style="padding:4px 8px;font-size:11px;">Simulate Clock Dilation</button>
+          <button type="button" class="warn" id="simStaleLeaseBtn" style="padding:4px 8px;font-size:11px;">Simulate Stale Lease (409)</button>
+          <span id="clockHud" style="font-size:11px;color:var(--sub);margin-left:auto;">rAF: — Hz · IOv2: —</span>
         </div>
 
         <!-- Live Timestamp Audit Log -->
@@ -231,11 +240,50 @@
     const MAX_ALLOWED_RATE = 1.5;
     const HEARTBEAT_MS = 5000;
     const TAB_ID = "tab-" + Math.random().toString(36).slice(2, 8);
+    const SANDBOX_USER_ID = "demo-student-1";
 
     let sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
+    let currentVideoId = "vimeo-76979871";
+    let serverLeaseEpoch = 0;
+    let savedResumePosition = 0;
     let refEmbedding = null;
     let checking = false;
     let modalMode = null;
+
+    // Real rAF compositor cadence & IntersectionObserver v2 occlusion state
+    let measuredRafHz = 60.0;
+    let rafFrameCount = 0;
+    let rafWindowStart = performance.now();
+    let ioVisible = null; // null = unsupported (Firefox/Safari), true/false on Chromium IOv2
+    let lastClientHeartbeatPerfMs = performance.now();
+
+    (function trackRafCadence() {
+      rafFrameCount++;
+      const now = performance.now();
+      if (now - rafWindowStart >= 1000) {
+        measuredRafHz = Number(((rafFrameCount * 1000) / (now - rafWindowStart)).toFixed(1));
+        rafFrameCount = 0;
+        rafWindowStart = now;
+        const hud = document.getElementById("clockHud");
+        if (hud) hud.textContent = `rAF: ${measuredRafHz} Hz · IOv2: ${ioVisible === null ? "N/A" : ioVisible ? "Visible" : "OCCLUDED"}`;
+      }
+      requestAnimationFrame(trackRafCadence);
+    })();
+
+    // Feature-detected IntersectionObserver v2 (Chromium trackVisibility)
+    try {
+      const playerStageEl = document.getElementById("playerMount");
+      if (playerStageEl && typeof IntersectionObserver !== "undefined") {
+        const io = new IntersectionObserver((entries) => {
+          for (const e of entries) {
+            if (typeof e.isVisible === "boolean") ioVisible = e.isVisible && e.isIntersecting;
+          }
+        }, { threshold: [0.5], trackVisibility: true, delay: 100 });
+        io.observe(playerStageEl);
+      }
+    } catch {
+      ioVisible = null;
+    }
 
     // Video & Progress State
     let activePlayer = null; // { provider, play, pause, getTime, getDuration, getRate, isPlaying, destroy }
@@ -276,27 +324,110 @@
     const recordStrip = document.getElementById("recordStrip");
     const recordStateText = document.getElementById("recordStateText");
 
-    // Multi-tab single-lease fencing via BroadcastChannel (mirrors Phase 3 LeaseFence)
+    // Multi-tab & cross-device single-lease fencing (Server Monotonic Epoch + BroadcastChannel)
     const leaseChannel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("edwatch_sandbox_lease") : null;
-    function claimTabLease() {
+    async function claimTabLease() {
+      try {
+        const r = await fetch("/api/v1/watch/lease/acquire", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user_id: SANDBOX_USER_ID,
+            video_id: currentVideoId,
+            client_tab_id: TAB_ID,
+          }),
+        });
+        const data = await r.json();
+        serverLeaseEpoch = data.lease_epoch || serverLeaseEpoch + 1;
+      } catch {}
       stopReasons.leaseSuperseded = false;
-      leaseBadge.textContent = "Tab Lease: Active";
+      leaseBadge.textContent = `Server Lease: Epoch #${serverLeaseEpoch}`;
       leaseBadge.className = "badge ok";
-      if (leaseChannel) leaseChannel.postMessage({ type: "CLAIM_LEASE", tabId: TAB_ID });
-      addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "RECORDED", "Active tab lease claimed");
+      if (leaseChannel) leaseChannel.postMessage({ type: "CLAIM_LEASE", tabId: TAB_ID, epoch: serverLeaseEpoch });
+      addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "RECORDED", `Server lease epoch #${serverLeaseEpoch} acquired`);
       updateRecordBanner();
     }
     if (leaseChannel) {
       leaseChannel.onmessage = (ev) => {
         if (ev.data && ev.data.type === "CLAIM_LEASE" && ev.data.tabId !== TAB_ID) {
           stopReasons.leaseSuperseded = true;
-          leaseBadge.textContent = "Tab Lease: Superseded!";
+          leaseBadge.textContent = `Lease Superseded (Epoch #${ev.data.epoch || "?"})`;
           leaseBadge.className = "badge err";
           activePlayer?.pause();
-          addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Another tab claimed the watch lease");
+          addAuditRow("LEASE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Another tab claimed a higher server lease epoch");
           updateRecordBanner();
         }
       };
+    }
+
+    async function syncServerWatchState() {
+      try {
+        const r = await fetch(`/api/v1/watch/state?user_id=${encodeURIComponent(SANDBOX_USER_ID)}&video_id=${encodeURIComponent(currentVideoId)}`);
+        const st = await r.json();
+        verifiedBuckets = new Set(st.verified_buckets || []);
+        verifiedSecondsTotal = st.verified_seconds || 0;
+        savedResumePosition = st.last_position_seconds || 0;
+        const btn = document.getElementById("resumePosBtn");
+        if (savedResumePosition >= 5) {
+          btn.style.display = "inline-block";
+          btn.textContent = `Resume @ ${fmtSec(savedResumePosition)}`;
+        } else {
+          btn.style.display = "none";
+        }
+        renderBuckets();
+        updateRecordBanner();
+      } catch {}
+    }
+
+    async function sendServerHeartbeat(overrides = {}) {
+      if (!serverLeaseEpoch) await claimTabLease();
+      const nowPerf = performance.now();
+      const clientWallDeltaMs = overrides.client_wall_delta_ms !== undefined
+        ? overrides.client_wall_delta_ms
+        : Math.max(0, nowPerf - lastClientHeartbeatPerfMs);
+      lastClientHeartbeatPerfMs = nowPerf;
+
+      const payload = {
+        user_id: SANDBOX_USER_ID,
+        video_id: currentVideoId,
+        lease_epoch: overrides.lease_epoch !== undefined ? overrides.lease_epoch : serverLeaseEpoch,
+        position_seconds: overrides.position_seconds !== undefined ? overrides.position_seconds : currentPlayhead,
+        duration_seconds: videoDuration || 0,
+        playback_rate: overrides.playback_rate !== undefined ? overrides.playback_rate : currentRate,
+        client_wall_delta_ms: clientWallDeltaMs,
+        raf_hz: overrides.raf_hz !== undefined ? overrides.raf_hz : measuredRafHz,
+        tab_visible: !stopReasons.tabHidden,
+        window_focused: !stopReasons.windowBlurred,
+        io_visible: ioVisible,
+        proctoring_status: stopReasons.aiBlocked || "VERIFIED",
+      };
+
+      const r = await fetch("/api/v1/watch/heartbeat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const out = await r.json();
+      if (r.status === 409 || out.decision === "LEASE_SUPERSEDED") {
+        stopReasons.leaseSuperseded = true;
+        leaseBadge.textContent = `409 Superseded (Active #${out.active_lease_epoch})`;
+        leaseBadge.className = "badge err";
+        activePlayer?.pause();
+        addAuditRow("LEASE_409", currentPlayhead, currentPlayhead, payload.playback_rate, "SKIPPED", out.reason);
+        updateRecordBanner();
+        return out;
+      }
+
+      verifiedBuckets = new Set(out.verified_buckets || []);
+      verifiedSecondsTotal = out.verified_seconds || 0;
+      const segStart = Math.max(0, payload.position_seconds - Math.max(0, out.media_delta_sec || 0));
+      if (out.accepted) {
+        document.getElementById("mLastRec").textContent = `${fmtSec(segStart)}→${fmtSec(payload.position_seconds)}`;
+      }
+      addAuditRow("SERVER_HB", segStart, payload.position_seconds, payload.playback_rate, out.decision, out.reason);
+      renderBuckets();
+      updateRecordBanner();
+      return out;
     }
 
     function fmtSec(s) {
@@ -422,6 +553,7 @@
         alert("Please enter a valid YouTube or Vimeo URL (or pick a preset).");
         return;
       }
+      currentVideoId = `${parsed.provider}-${parsed.id}`;
       verifiedBuckets.clear();
       verifiedSecondsTotal = 0;
       videoDuration = 0;
@@ -430,6 +562,7 @@
       lastTickWallMs = 0;
       lastHeartbeatWallMs = 0;
       playerIsPlaying = false;
+      syncServerWatchState();
 
       const mount = document.getElementById("playerMount");
       mount.innerHTML = "";
@@ -451,6 +584,7 @@
           provider: "mp4",
           play: () => vid.play().catch(() => {}),
           pause: () => vid.pause(),
+          seekTo: (s) => { vid.currentTime = s; },
           getTime: () => vid.currentTime || 0,
           getDuration: () => vid.duration || 0,
           getRate: () => vid.playbackRate || 1,
@@ -479,6 +613,7 @@
           provider: "youtube",
           play: () => yt.playVideo(),
           pause: () => yt.pauseVideo(),
+          seekTo: (s) => yt.seekTo && yt.seekTo(s, true),
           getTime: () => yt.getCurrentTime ? yt.getCurrentTime() : 0,
           getDuration: () => yt.getDuration ? yt.getDuration() : 0,
           getRate: () => yt.getPlaybackRate ? yt.getPlaybackRate() : 1,
@@ -505,6 +640,7 @@
           provider: "vimeo",
           play: () => vp.play().catch(() => {}),
           pause: () => vp.pause().catch(() => {}),
+          seekTo: (s) => vp.setCurrentTime(s).catch(() => {}),
           getTime: () => vmTime,
           getDuration: () => vmDur,
           getRate: () => vmRate,
@@ -552,7 +688,7 @@
       updateRecordBanner();
     }
 
-    // 1-second watch-progress engine (exact wall-clock plausibility + 10s bucket verification)
+    // 1-second playhead watcher + 5-second REAL Server Watch Heartbeat (Phase 3)
     setInterval(() => {
       if (!activePlayer) return;
       const t = activePlayer.getTime();
@@ -566,26 +702,9 @@
       const now = Date.now();
       const stop = getActiveStopReason();
 
-      if (!stop && lastTickWallMs > 0) {
-        const wallDeltaSec = (now - lastTickWallMs) / 1000;
-        const mediaDeltaSec = t - lastTickPlayhead;
-        const maxPlausible = wallDeltaSec * MAX_ALLOWED_RATE + 1.5;
-
-        if (mediaDeltaSec > maxPlausible) {
-          // Unannounced seek/skip (e.g. YouTube scrub bar)
-          addAuditRow("SKIP", lastTickPlayhead, t, currentRate, "SKIPPED", `Jumped +${mediaDeltaSec.toFixed(1)}s in ${wallDeltaSec.toFixed(1)}s wall-time — NOT credited`);
-        } else if (mediaDeltaSec > 0.1) {
-          verifiedSecondsTotal = Math.min(videoDuration || 1e9, verifiedSecondsTotal + mediaDeltaSec);
-          const bucketIdx = Math.floor(t / BUCKET_SIZE);
-          verifiedBuckets.add(bucketIdx);
-
-          if (now - lastHeartbeatWallMs >= HEARTBEAT_MS) {
-            lastHeartbeatWallMs = now;
-            const segStart = Math.max(0, t - HEARTBEAT_MS / 1000);
-            document.getElementById("mLastRec").textContent = `${fmtSec(segStart)}→${fmtSec(t)}`;
-            addAuditRow("HEARTBEAT", segStart, t, currentRate, "RECORDED", `Verified +${mediaDeltaSec.toFixed(1)}s (wall ${wallDeltaSec.toFixed(1)}s, bucket #${bucketIdx + 1})`);
-          }
-        }
+      if (!stop && now - lastHeartbeatWallMs >= HEARTBEAT_MS) {
+        lastHeartbeatWallMs = now;
+        sendServerHeartbeat();
       }
       lastTickPlayhead = t;
       lastTickWallMs = now;
@@ -921,6 +1040,15 @@
     };
     document.getElementById("loadVideoBtn").onclick = () => mountVideo(document.getElementById("videoUrlInput").value);
     document.getElementById("claimLeaseBtn").onclick = claimTabLease;
+    document.getElementById("resumePosBtn").onclick = () => {
+      if (activePlayer && savedResumePosition > 0) {
+        activePlayer.seekTo?.(savedResumePosition);
+        logEvent("RESUMED", true, `Resumed at ${fmtSec(savedResumePosition)} from server ledger`);
+      }
+    };
+    document.getElementById("simSpeedBtn").onclick = () => sendServerHeartbeat({ playback_rate: 2.5 });
+    document.getElementById("simClockBtn").onclick = () => sendServerHeartbeat({ client_wall_delta_ms: 45000 });
+    document.getElementById("simStaleLeaseBtn").onclick = () => sendServerHeartbeat({ lease_epoch: Math.max(1, serverLeaseEpoch - 1) });
     document.getElementById("readinessBtn").onclick = runReadinessCheck;
     document.getElementById("enrollBtn").onclick = enrollFace;
     document.getElementById("checkBtn").onclick = runCheck;
@@ -932,11 +1060,17 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: sessionId }),
       });
+      await fetch("/api/v1/watch/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: SANDBOX_USER_ID, video_id: currentVideoId }),
+      });
       sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
       verifiedBuckets.clear();
       verifiedSecondsTotal = 0;
       stopReasons.aiBlocked = null;
-      auditTableBody.innerHTML = '<tr><td colspan="5" style="color:var(--sub);">Session reset — press Play to start recording...</td></tr>';
+      document.getElementById("resumePosBtn").style.display = "none";
+      auditTableBody.innerHTML = '<tr><td colspan="5" style="color:var(--sub);">Session &amp; server ledger reset — press Play to start recording...</td></tr>';
       renderBuckets();
       updateRecordBanner();
       logEvent("SESSION_RESET", true, `New session ${sessionId}`);
