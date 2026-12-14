@@ -47,26 +47,75 @@
     }
     input[type="text"] { flex: 1; min-width: 180px; }
 
-    /* Video Stage + Integrated Anomaly Pause Overlay */
+    /* Video Stage + Native-Style In-Video Scrubber Overlay */
     .player-stage {
-      position: relative; width: 100%; aspect-ratio: 16/9;
-      background: #000; border-radius: 10px; overflow: hidden; margin-top: 10px;
+      position: relative; width: 100%; aspect-ratio: 16/9; margin-top: 10px;
+      background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--border);
     }
     .player-stage iframe, .player-stage video { width: 100%; height: 100%; border: 0; display: block; }
     .video-pause-overlay {
       position: absolute; inset: 0; background: rgba(11, 17, 32, 0.86);
       display: none; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 20px; z-index: 15; backdrop-filter: blur(4px);
+      text-align: center; padding: 20px; z-index: 20; backdrop-filter: blur(4px);
     }
     .video-pause-overlay.open { display: flex; }
     .video-pause-overlay h3 { margin: 0 0 6px; font-size: 17px; color: #fca5a5; }
     .video-pause-overlay p { margin: 0 0 14px; font-size: 13px; color: #e2e8f0; max-width: 420px; }
 
-    /* Progress Bar & Clear Stats */
-    .progress-wrap { margin-top: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-    .progress-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; }
-    .progress-track { width: 100%; height: 10px; background: #1e293b; border-radius: 999px; overflow: hidden; }
-    .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.3s ease; }
+    /* Translucent In-Video Control & Verified Scrubber Bar */
+    .video-overlay-bar {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 12;
+      padding: 28px 12px 9px;
+      background: linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.52) 65%, transparent 100%);
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .timeline-track {
+      position: relative; width: 100%; height: 5px; background: rgba(255,255,255,0.22);
+      border-radius: 999px; overflow: visible; display: flex; cursor: pointer;
+      transition: height 0.14s ease;
+    }
+    .timeline-track:hover { height: 9px; }
+    .tl-seg { height: 100%; background: transparent; transition: background 0.2s ease; }
+    .tl-seg:first-child { border-radius: 999px 0 0 999px; }
+    .tl-seg:last-of-type { border-radius: 0 999px 999px 0; }
+    .tl-seg.verified { background: #10b981; }
+    .tl-seg.skipped { background: #ef4444; }
+    .tl-playhead {
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      width: 12px; height: 12px; border-radius: 50%; background: #ffffff;
+      box-shadow: 0 0 6px rgba(0,0,0,0.75); pointer-events: none; left: 0%;
+    }
+    .player-ctrl-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 12px; color: #f8fafc;
+    }
+    .ctrl-btn {
+      background: transparent; color: #fff; border: none; padding: 3px 6px;
+      border-radius: 6px; font-size: 14px; line-height: 1; cursor: pointer;
+    }
+    .ctrl-btn:hover { background: rgba(255,255,255,0.16); }
+    .ctrl-select {
+      background: rgba(15,23,42,0.75); color: #f8fafc; border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 6px; padding: 2px 6px; font-size: 11px; cursor: pointer;
+    }
+    .ver-chip {
+      font-size: 11px; font-weight: 600; color: #34d399;
+      background: rgba(16,185,129,0.18); border: 1px solid rgba(16,185,129,0.4);
+      padding: 2px 7px; border-radius: 999px;
+    }
+    .missed-notice {
+      display: none; flex-wrap: wrap; align-items: center; gap: 5px;
+      padding: 4px 8px; border-radius: 6px; font-size: 11px; align-self: flex-start;
+      background: rgba(15,23,42,0.82); border: 1px solid rgba(239,68,68,0.55); color: #fecaca;
+      backdrop-filter: blur(4px);
+    }
+    .missed-notice.open { display: inline-flex; }
+    .missed-pill {
+      background: rgba(239,68,68,0.28); color: #fff; border: 1px solid rgba(239,68,68,0.65);
+      border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; cursor: pointer;
+      font-family: ui-monospace, monospace;
+    }
+    .missed-pill:hover { background: rgba(239,68,68,0.55); }
 
     .stats-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
     @media (max-width: 640px) { .stats-4 { grid-template-columns: repeat(2, 1fr); } }
@@ -180,25 +229,35 @@
               <button type="button" id="overlayVerifyResumeBtn">Verify &amp; Resume</button>
             </div>
           </div>
+
+          <!-- In-Video Translucent Scrubber & Controls Overlay -->
+          <div class="video-overlay-bar" id="videoOverlayBar">
+            <div class="missed-notice" id="missedNoticeBar"></div>
+            <div class="timeline-track" id="watchTimelineBar" title="Green = verified · Red = skipped (click to seek)">
+              <div class="tl-playhead" id="tlPlayhead"></div>
+            </div>
+            <div class="player-ctrl-row">
+              <div class="row" style="gap:6px;">
+                <button type="button" class="ctrl-btn" id="ctrlPlayBtn" title="Play / Pause">▶</button>
+                <button type="button" class="ctrl-btn" id="ctrlMuteBtn" title="Mute / Unmute">🔊</button>
+                <span id="ctrlTimeTxt" style="font-variant-numeric:tabular-nums;">0:00 / 0:00</span>
+                <span class="ver-chip" id="progressSummaryTxt">0% verified</span>
+              </div>
+              <div class="row" style="gap:6px;">
+                <select class="ctrl-select" id="ctrlRateSel" title="Playback Speed">
+                  <option value="1" selected>1x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                </select>
+                <button type="button" class="ctrl-btn" id="ctrlFsBtn" title="Fullscreen">⛶</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="recordStrip" class="record-strip stopped">
           <span id="recordStateText">PAUSED — Press Play to start verified progress</span>
           <span id="providerLabel" style="font-size:11px;opacity:.85;">VIMEO</span>
-        </div>
-
-        <!-- Clear Progress Bar -->
-        <div class="progress-wrap">
-          <div class="progress-head">
-            <span><strong>Verified Watch Progress</strong></span>
-            <span id="progressSummaryTxt">0% (0s / 0s)</span>
-          </div>
-          <div class="progress-track">
-            <div class="progress-fill" id="progressFill"></div>
-          </div>
-          <div class="bucket-grid" id="bucketGrid">
-            <span class="sub-txt">Press Play to track 10-second verified segments...</span>
-          </div>
         </div>
 
         <div class="stats-4">
@@ -458,6 +517,7 @@
     let lastHeartbeatWallMs = 0;
     let verifiedBuckets = new Set();
     let verifiedSecondsTotal = 0;
+    let maxReachedSec = 0;
 
     let stopReasons = {
       tabHidden: false,
@@ -476,7 +536,13 @@
     const camOverlay = document.getElementById("camOverlay");
     const devLog = document.getElementById("devLog");
     const auditTableBody = document.getElementById("auditTableBody");
-    const bucketGrid = document.getElementById("bucketGrid");
+    const watchTimelineBar = document.getElementById("watchTimelineBar");
+    const missedNoticeBar = document.getElementById("missedNoticeBar");
+    const videoOverlayBar = document.getElementById("videoOverlayBar");
+    const ctrlPlayBtn = document.getElementById("ctrlPlayBtn");
+    const ctrlMuteBtn = document.getElementById("ctrlMuteBtn");
+    const ctrlTimeTxt = document.getElementById("ctrlTimeTxt");
+    const ctrlRateSel = document.getElementById("ctrlRateSel");
     const recordStrip = document.getElementById("recordStrip");
     const recordStateText = document.getElementById("recordStateText");
     const statusBadge = document.getElementById("statusBadge");
@@ -628,24 +694,94 @@
         recordStateText.textContent = `■ NOT RECORDING — ${stop.text}`;
       }
       const pct = videoDuration > 0 ? Math.min(100, Math.round((verifiedSecondsTotal / videoDuration) * 100)) : 0;
-      document.getElementById("mPlayhead").textContent = `${fmtSec(currentPlayhead)} / ${fmtSec(videoDuration)}`;
+      const timeStr = `${fmtSec(currentPlayhead)} / ${fmtSec(videoDuration)}`;
+      document.getElementById("mPlayhead").textContent = timeStr;
+      ctrlTimeTxt.textContent = timeStr;
+      ctrlPlayBtn.textContent = playerIsPlaying ? "⏸" : "▶";
       document.getElementById("mVerified").textContent = `${Math.round(verifiedSecondsTotal)}s (${pct}%)`;
       document.getElementById("mRate").textContent = `${currentRate.toFixed(2)}x`;
-      document.getElementById("progressFill").style.width = `${pct}%`;
-      document.getElementById("progressSummaryTxt").textContent = `${pct}% (${Math.round(verifiedSecondsTotal)}s / ${Math.round(videoDuration)}s)`;
+      document.getElementById("progressSummaryTxt").textContent = `${pct}% verified`;
     }
 
     function renderBuckets() {
       if (videoDuration <= 0) return;
+      if (currentPlayhead > maxReachedSec) maxReachedSec = currentPlayhead;
       const count = Math.max(1, Math.ceil(videoDuration / BUCKET_SIZE));
-      const curIdx = Math.floor(currentPlayhead / BUCKET_SIZE);
-      bucketGrid.innerHTML = "";
+      const maxBucketIdx = Math.floor(maxReachedSec / BUCKET_SIZE);
+
+      // Rebuild proportional segments + live playhead needle
+      watchTimelineBar.innerHTML = "";
+      const skippedRanges = [];
+      let openStart = null;
+
       for (let i = 0; i < count; i++) {
-        const div = document.createElement("div");
-        div.className = "bucket" + (verifiedBuckets.has(i) ? " verified" : "") + (i === curIdx ? " current" : "");
-        div.title = `${fmtSec(i * BUCKET_SIZE)}–${fmtSec(Math.min(videoDuration, (i + 1) * BUCKET_SIZE))}`;
-        div.textContent = i + 1;
-        bucketGrid.appendChild(div);
+        const segStart = i * BUCKET_SIZE;
+        const segEnd = Math.min(videoDuration, (i + 1) * BUCKET_SIZE);
+        const widthPct = ((segEnd - segStart) / videoDuration) * 100;
+        const isVerified = verifiedBuckets.has(i);
+        const isSkipped = !isVerified && i < maxBucketIdx;
+
+        if (isSkipped) {
+          if (openStart === null) openStart = segStart;
+        } else if (openStart !== null) {
+          skippedRanges.push([openStart, segStart]);
+          openStart = null;
+        }
+
+        const seg = document.createElement("div");
+        seg.className = "tl-seg" + (isVerified ? " verified" : isSkipped ? " skipped" : "");
+        seg.style.width = `${widthPct}%`;
+        seg.title = isVerified
+          ? `${fmtSec(segStart)}–${fmtSec(segEnd)} · Verified watched`
+          : isSkipped
+            ? `${fmtSec(segStart)}–${fmtSec(segEnd)} · Skipped (not counted) — click to watch`
+            : `${fmtSec(segStart)}–${fmtSec(segEnd)} · Remaining`;
+        seg.onclick = (ev) => {
+          ev.stopPropagation();
+          if (!activePlayer || videoDuration <= 0) return;
+          const rect = watchTimelineBar.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const targetSec = isSkipped ? segStart : ratio * videoDuration;
+          activePlayer.seekTo?.(targetSec);
+          currentPlayhead = targetSec;
+          lastTickPlayhead = targetSec;
+          if (!playerIsPlaying) activePlayer.play?.();
+          renderBuckets();
+          updateRecordBanner();
+        };
+        watchTimelineBar.appendChild(seg);
+      }
+      if (openStart !== null) {
+        skippedRanges.push([openStart, Math.min(videoDuration, maxBucketIdx * BUCKET_SIZE)]);
+      }
+
+      const needle = document.createElement("div");
+      needle.className = "tl-playhead";
+      needle.style.left = `${Math.min(100, (currentPlayhead / videoDuration) * 100)}%`;
+      watchTimelineBar.appendChild(needle);
+
+      // Show clean clickable missed-section notice only when skipped gaps exist
+      if (skippedRanges.length > 0) {
+        missedNoticeBar.classList.add("open");
+        missedNoticeBar.innerHTML = `<span style="font-weight:600;">Not watched yet (click to jump):</span>`;
+        for (const [s, e] of skippedRanges) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "missed-pill";
+          btn.textContent = `${fmtSec(s)}–${fmtSec(e)}`;
+          btn.title = `Jump to ${fmtSec(s)} to watch missed section`;
+          btn.onclick = () => {
+            if (!activePlayer) return;
+            activePlayer.seekTo?.(s);
+            currentPlayhead = s;
+            lastTickPlayhead = s;
+            activePlayer.play?.();
+          };
+          missedNoticeBar.appendChild(btn);
+        }
+      } else {
+        missedNoticeBar.classList.remove("open");
+        missedNoticeBar.innerHTML = "";
       }
     }
 
@@ -694,18 +830,18 @@
       const parsed = parseVideoSource(sourceStr);
       if (!parsed) { alert("Please enter a valid YouTube or Vimeo URL."); return; }
       currentVideoId = `${parsed.provider}-${parsed.id}`;
-      verifiedBuckets.clear(); verifiedSecondsTotal = 0; videoDuration = 0;
+      verifiedBuckets.clear(); verifiedSecondsTotal = 0; videoDuration = 0; maxReachedSec = 0;
       currentPlayhead = 0; lastTickPlayhead = 0; lastHeartbeatWallMs = 0; playerIsPlaying = false;
       syncServerWatchState();
 
       const mount = document.getElementById("playerMount");
-      // Keep the pause overlay element inside playerMount
-      Array.from(mount.children).forEach((el) => { if (el !== pauseOverlay) el.remove(); });
+      // Keep the pause overlay and in-video control bar inside playerMount
+      Array.from(mount.children).forEach((el) => { if (el !== pauseOverlay && el !== videoOverlayBar) el.remove(); });
       document.getElementById("providerLabel").textContent = parsed.provider.toUpperCase();
 
       if (parsed.provider === "mp4") {
         const vid = document.createElement("video");
-        vid.controls = true; vid.playsInline = true; vid.crossOrigin = "anonymous";
+        vid.controls = false; vid.playsInline = true; vid.crossOrigin = "anonymous";
         vid.src = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4";
         mount.prepend(vid);
         vid.addEventListener("loadedmetadata", () => { videoDuration = vid.duration || 0; renderBuckets(); updateRecordBanner(); });
@@ -718,6 +854,8 @@
           play: () => vid.play().catch(() => {}),
           pause: () => vid.pause(),
           seekTo: (s) => { vid.currentTime = s; },
+          setRate: (r) => { vid.playbackRate = r; },
+          toggleMute: () => { vid.muted = !vid.muted; return vid.muted; },
           getTime: () => vid.currentTime || 0,
           getDuration: () => vid.duration || 0,
           getRate: () => vid.playbackRate || 1,
@@ -731,7 +869,7 @@
         const yt = await new Promise((resolve) => {
           const p = new window.YT.Player(host, {
             videoId: parsed.id,
-            playerVars: { modestbranding: 1, rel: 0, playsinline: 1 },
+            playerVars: { controls: 0, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3 },
             events: {
               onReady: () => resolve(p),
               onStateChange: (e) => onPlayerPlayState(e.data === window.YT.PlayerState.PLAYING),
@@ -746,6 +884,8 @@
           play: () => yt.playVideo(),
           pause: () => yt.pauseVideo(),
           seekTo: (s) => yt.seekTo && yt.seekTo(s, true),
+          setRate: (r) => yt.setPlaybackRate && yt.setPlaybackRate(r),
+          toggleMute: () => { if (yt.isMuted && yt.isMuted()) { yt.unMute(); return false; } yt.mute?.(); return true; },
           getTime: () => yt.getCurrentTime ? yt.getCurrentTime() : 0,
           getDuration: () => yt.getDuration ? yt.getDuration() : 0,
           getRate: () => yt.getPlaybackRate ? yt.getPlaybackRate() : 1,
@@ -763,6 +903,7 @@
         const vp = new window.Vimeo.Player(host, {
           url: vimeoUrl,
           dnt: true,
+          controls: false,
           responsive: false,
         });
         await vp.ready();
@@ -813,11 +954,14 @@
           if (!vmDur) vp.getDuration().then(setVimeoDuration).catch(() => {});
         }, 1000);
 
+        let vmMuted = false;
         activePlayer = {
           provider: "vimeo",
           play: () => vp.play().catch(() => {}),
           pause: () => { vmPlaying = false; vp.pause().catch(() => {}); },
           seekTo: (s) => { vmTime = s; vp.setCurrentTime(s).catch(() => {}); },
+          setRate: (r) => { vmRate = r; vp.setPlaybackRate(r).catch(() => {}); },
+          toggleMute: () => { vmMuted = !vmMuted; vp.setMuted(vmMuted).catch(() => {}); return vmMuted; },
           getTime: () => vmTime,
           getDuration: () => vmDur,
           getRate: () => vmRate,
@@ -895,10 +1039,13 @@
       const dmVerdict = res.decision_meta?.final_verdict;
       const isDegradedAbstain = dmVerdict === "UNVERIFIED_DEGRADED" || dmVerdict === "ABSTAIN_UNCERTAIN";
       const cnnScore = res.liveness_score ?? 0;
+      const staticPhoto = Boolean(res.temporal_signals?.static_face_suspected);
 
-      if (!isDegradedAbstain && (res.is_live === false || res.status === "SPOOF_DETECTED") && cnnScore >= 0.65) {
+      if (staticPhoto && (res.status === "SPOOF_DETECTED" || res.is_live === false)) {
+        list.push({ code: "SPOOF_DETECTED", label: "SPOOF DETECTED (Static Photo / Screen)", color: "#ef4444" });
+      } else if (!isDegradedAbstain && (res.is_live === false || res.status === "SPOOF_DETECTED") && cnnScore >= 0.65) {
         consecutiveSpoofCount++;
-        if (cnnScore >= 0.85 || consecutiveSpoofCount >= 2) {
+        if (cnnScore >= 0.82 || consecutiveSpoofCount >= 2) {
           list.push({ code: "SPOOF_DETECTED", label: "SPOOF DETECTED (Photo / Screen)", color: "#ef4444" });
         }
       } else {
@@ -1480,6 +1627,37 @@
     }
 
     // Event wiring
+    ctrlPlayBtn.onclick = () => {
+      if (!activePlayer) return;
+      if (playerIsPlaying) activePlayer.pause(); else activePlayer.play();
+    };
+    ctrlMuteBtn.onclick = () => {
+      if (!activePlayer?.toggleMute) return;
+      const muted = activePlayer.toggleMute();
+      ctrlMuteBtn.textContent = muted ? "🔇" : "🔊";
+    };
+    ctrlRateSel.onchange = (e) => {
+      const rate = Number(e.target.value || 1);
+      activePlayer?.setRate?.(rate);
+      onRateChanged(rate);
+    };
+    document.getElementById("ctrlFsBtn").onclick = () => {
+      const stage = document.getElementById("playerMount");
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      else stage.requestFullscreen?.();
+    };
+    watchTimelineBar.onclick = (ev) => {
+      if (!activePlayer || videoDuration <= 0) return;
+      const rect = watchTimelineBar.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const targetSec = ratio * videoDuration;
+      activePlayer.seekTo?.(targetSec);
+      currentPlayhead = targetSec;
+      lastTickPlayhead = targetSec;
+      if (!playerIsPlaying) activePlayer.play?.();
+      renderBuckets();
+      updateRecordBanner();
+    };
     document.getElementById("presetSelect").onchange = (e) => { document.getElementById("videoUrlInput").value = e.target.value; mountVideo(e.target.value); };
     document.getElementById("loadVideoBtn").onclick = () => mountVideo(document.getElementById("videoUrlInput").value);
     document.getElementById("claimLeaseBtn").onclick = claimTabLease;
@@ -1507,7 +1685,7 @@
       await fetch("/api/v1/session/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: sessionId }) });
       await fetch("/api/v1/watch/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: SANDBOX_USER_ID, video_id: currentVideoId }) });
       sessionId = "sandbox-" + Math.random().toString(36).slice(2, 10);
-      verifiedBuckets.clear(); verifiedSecondsTotal = 0; stopReasons.aiBlocked = null;
+      verifiedBuckets.clear(); verifiedSecondsTotal = 0; maxReachedSec = 0; stopReasons.aiBlocked = null;
       hidePauseOverlay();
       document.getElementById("resumePosBtn").style.display = "none";
       auditTableBody.innerHTML = '<tr><td colspan="5" class="sub-txt">Progress reset — press Play to record...</td></tr>';

@@ -455,19 +455,36 @@ class ProctoringPipelineAdapter:
             # If single-frame passive CNN misfires (e.g., eyeglass glare or DroidCam compression),
             # server-verified rolling 3D temporal liveness + 1:1 identity match + zero replay loop
             # safely confirms live human presence without allowing photos/screens/loops/impostors.
+            static_photo_spoof = False
             if (
+                check_liveness
+                and temporal.static_face_suspected
+                and (
+                    (liveness_score is not None and liveness_score >= 0.35)
+                    or temporal.consecutive_static_face_frames >= 6
+                    or temporal.scene_shift_detected
+                )
+            ):
+                is_live = False
+                static_photo_spoof = True
+            elif (
                 check_liveness
                 and is_live is True
                 and not temporal.replay_loop_detected
                 and not temporal.identity_step_swap_suspected
+                and not temporal.scene_shift_detected
+                and not temporal.static_face_suspected
             ):
                 self.session_memory.mark_3d_live(session_id)
             elif (
                 check_liveness
                 and is_live is False
+                and (liveness_score is None or liveness_score < 0.82)
                 and temporal.temporal_3d_live
                 and not temporal.replay_loop_detected
                 and not temporal.identity_step_swap_suspected
+                and not temporal.scene_shift_detected
+                and not temporal.static_face_suspected
                 and (not check_identity or reference_embedding is None or identity_matched is True)
             ):
                 is_live = True
@@ -477,7 +494,10 @@ class ProctoringPipelineAdapter:
         if check_liveness and is_live is False:
             raw_status = "SPOOF_DETECTED"
             raw_verified = False
-            raw_reason = f"Presentation attack / spoof detected (CNN score={liveness_score:.4f})."
+            if session_id and static_photo_spoof:
+                raw_reason = "Static / planar face photo detected (no facial micro-motion or blink)."
+            else:
+                raw_reason = f"Presentation attack / spoof detected (CNN score={liveness_score:.4f})."
         elif check_identity and reference_embedding is not None and identity_matched is False:
             raw_status = "IDENTITY_MISMATCH"
             raw_verified = False
@@ -799,7 +819,7 @@ class ProctoringPipelineAdapter:
             ]
             q = compute_quality_metrics(img, norm_bbox)
             angle_issues: list[str] = []
-            if q.laplacian_blur < 25.0:
+            if q.laplacian_blur < 12.0:
                 angle_issues.append("BLURRY_CAMERA")
             if q.face_luma_mean < 40.0:
                 angle_issues.append("LOW_LIGHTING")
@@ -964,7 +984,7 @@ class ProctoringPipelineAdapter:
         ]
         q = compute_quality_metrics(image_bgr, norm_bbox)
         issues: list[str] = []
-        if q.laplacian_blur < 25.0:
+        if q.laplacian_blur < 12.0:
             issues.append("BLURRY_CAMERA")
         if q.face_luma_mean < 40.0:
             issues.append("LOW_LIGHTING")
@@ -997,7 +1017,7 @@ class ProctoringPipelineAdapter:
             return {
                 "matched": False,
                 "face_count": face_count,
-                "quality_ok": False,
+                "quality_ok": len(issues) == 0,
                 "yaw_deg": yaw_deg,
                 "pitch_deg": pitch_deg,
                 "side_sign": None,

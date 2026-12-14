@@ -81,6 +81,35 @@ def compute_bg_histogram(
     return hist.astype(np.float32)
 
 
+def _extract_aligned_face_patch(
+    image_bgr: np.ndarray,
+    norm_bbox: Optional[list[float]] = None,
+) -> Optional[np.ndarray]:
+    """
+    Extract a 32x32 zero-mean, unit-variance grayscale patch of the face interior.
+    Aligning to norm_bbox cancels out hand-shake translation when someone holds up a
+    phone/photo, while z-score normalization cancels out auto-exposure flicker.
+    """
+    if not norm_bbox or len(norm_bbox) != 4:
+        return None
+    h, w = image_bgr.shape[:2]
+    bx, by, bw, bh = norm_bbox
+    # Crop slightly inside bbox (10% inset) to focus on eyes/nose/mouth, excluding background
+    x1 = max(0, int((bx + 0.10 * bw) * w))
+    y1 = max(0, int((by + 0.10 * bh) * h))
+    x2 = min(w, int((bx + 0.90 * bw) * w))
+    y2 = min(h, int((by + 0.90 * bh) * h))
+    if (x2 - x1) < 12 or (y2 - y1) < 12:
+        return None
+    roi = cv2.cvtColor(image_bgr[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+    patch = cv2.resize(roi, (32, 32), interpolation=cv2.INTER_AREA).astype(np.float32)
+    mean = float(np.mean(patch))
+    std = float(np.std(patch))
+    if std < 1e-4:
+        return np.zeros((32, 32), dtype=np.float32)
+    return (patch - mean) / std
+
+
 def _cosine_sim(a: list[float], b: list[float]) -> float:
     va = np.asarray(a, dtype=np.float32)
     vb = np.asarray(b, dtype=np.float32)
@@ -111,6 +140,12 @@ class SessionTemporalState:
     last_gray_small: Optional[np.ndarray] = None
     last_3d_live_at: Optional[float] = None
     consecutive_frozen_frames: int = 0
+    # Aligned face-interior static/photo detector (cancels phone hand-shake)
+    last_face_patch: Optional[np.ndarray] = None
+    last_bbox: Optional[list[float]] = None
+    recent_5_blinks: deque[float] = field(default_factory=lambda: deque(maxlen=5))
+    recent_5_parallax: deque[float] = field(default_factory=lambda: deque(maxlen=5))
+    consecutive_static_face_frames: int = 0
 
 
 @dataclass
@@ -125,6 +160,9 @@ class TemporalSignals:
     camera_risk_reasons: list[str] = field(default_factory=list)
     recommended_escalation: str = "NONE"  # NONE | BURST_MOTION | HEAD_TURN_CHALLENGE
     temporal_3d_live: bool = False
+    static_face_suspected: bool = False
+    face_roi_diff: Optional[float] = None
+    consecutive_static_face_frames: int = 0
 
 
 class SessionMemoryStore:
@@ -302,12 +340,67 @@ class SessionMemoryStore:
                 state.recent_pitches.append(float(pitch_deg))
             if parallax_ratio is not None:
                 state.recent_parallax.append(float(parallax_ratio))
+                state.recent_5_parallax.append(float(parallax_ratio))
             if blink_score is not None:
                 state.recent_blinks.append(float(blink_score))
+                state.recent_5_blinks.append(float(blink_score))
 
-            # Immediately revoke liveness trust on frozen feed, replay loop, or face swap
+            # 5b. Aligned Face-Interior Static Photo Detector + Sudden Phone-Raise Guard
+            face_patch = _extract_aligned_face_patch(image_bgr, norm_bbox)
+            face_roi_diff: Optional[float] = None
+            if face_patch is not None and state.last_face_patch is not None:
+                face_roi_diff = float(np.mean(np.abs(face_patch - state.last_face_patch)))
+                signals.face_roi_diff = round(face_roi_diff, 4)
+            state.last_face_patch = face_patch
+
+            # Detect sudden bbox jump/resize (e.g., holding a phone up in front of webcam)
+            sudden_bbox_jump = False
+            if norm_bbox and len(norm_bbox) == 4 and state.last_bbox and len(state.last_bbox) == 4:
+                cx0 = state.last_bbox[0] + state.last_bbox[2] * 0.5
+                cy0 = state.last_bbox[1] + state.last_bbox[3] * 0.5
+                cx1 = norm_bbox[0] + norm_bbox[2] * 0.5
+                cy1 = norm_bbox[1] + norm_bbox[3] * 0.5
+                area0 = max(1e-5, state.last_bbox[2] * state.last_bbox[3])
+                area1 = max(1e-5, norm_bbox[2] * norm_bbox[3])
+                center_shift = float(np.hypot(cx1 - cx0, cy1 - cy0))
+                area_ratio = max(area1 / area0, area0 / area1)
+                if center_shift > 0.16 or area_ratio > 1.65:
+                    sudden_bbox_jump = True
+            state.last_bbox = list(norm_bbox) if norm_bbox else None
+
+            short_blink_span = (
+                float(max(state.recent_5_blinks) - min(state.recent_5_blinks))
+                if len(state.recent_5_blinks) >= 2
+                else 0.0
+            )
+            short_par_span = (
+                float(max(state.recent_5_parallax) - min(state.recent_5_parallax))
+                if len(state.recent_5_parallax) >= 2
+                else 0.0
+            )
+            if (
+                face_roi_diff is not None
+                and face_roi_diff < 0.24
+                and short_blink_span < 0.04
+                and short_par_span < 0.008
+            ):
+                state.consecutive_static_face_frames += 1
+            elif short_blink_span >= 0.05 or short_par_span >= 0.012 or (face_roi_diff is not None and face_roi_diff >= 0.30):
+                state.consecutive_static_face_frames = 0
+            signals.consecutive_static_face_frames = state.consecutive_static_face_frames
+            signals.static_face_suspected = state.consecutive_static_face_frames >= 4
+
+            # Immediately revoke liveness trust on frozen feed, static photo, scene shift,
+            # sudden phone-raise bbox jump, replay loop, or face swap
             is_frozen = state.consecutive_frozen_frames >= 2
-            if is_frozen or signals.replay_loop_detected or signals.identity_step_swap_suspected:
+            if (
+                is_frozen
+                or signals.static_face_suspected
+                or signals.scene_shift_detected
+                or sudden_bbox_jump
+                or signals.replay_loop_detected
+                or signals.identity_step_swap_suspected
+            ):
                 state.last_3d_live_at = None
                 signals.temporal_3d_live = False
             else:
