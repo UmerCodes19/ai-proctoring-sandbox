@@ -140,14 +140,15 @@
     .timeline-hit:hover .tl-playhead,
     .timeline-hit.scrubbing .tl-playhead { transform: translate(-50%, -50%) scale(1); }
 
-    /* Floating Cursor Scrubber Tooltip (only on hover/scrub, zero permanent clutter) */
+    /* Floating Cursor Scrubber Tooltip (pure neutral obsidian glass) */
     .tl-tooltip {
       position: absolute; bottom: 22px; left: 0%;
       transform: translate(-50%, 4px);
       padding: 4px 9px; border-radius: 7px;
-      background: rgba(10, 15, 28, 0.92);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
-      color: #f8fafc; font-size: 11px; font-weight: 500;
+      background: rgba(14, 14, 16, 0.88);
+      backdrop-filter: blur(16px) saturate(150%); -webkit-backdrop-filter: blur(16px) saturate(150%);
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+      color: #fafafa; font-size: 11px; font-weight: 500;
       font-variant-numeric: tabular-nums; white-space: nowrap;
       pointer-events: none; opacity: 0;
       transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
@@ -274,49 +275,57 @@
     .vol-slider-hit:hover .vol-thumb,
     .vol-wrap.dragging .vol-thumb { transform: translate(-50%, -50%) scale(1.15); }
 
-    /* Frosted Hover Popup Trays (Speed & Rewind) */
+    /* Obsidian Monochrome Glass Hover Trays (Speed & Rewind — zero dots, zero navy slop) */
     .tray-anchor { position: relative; display: inline-flex; align-items: center; }
     .hover-tray {
       position: absolute; bottom: 100%; left: 50%;
-      transform: translate(-50%, 6px) scale(0.95);
+      transform: translate(-50%, 5px) scale(0.96);
       padding-bottom: 10px; /* invisible hover bridge */
       opacity: 0; pointer-events: none; z-index: 22;
-      transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
     }
+    .hover-tray.align-right { left: auto; right: 0; transform: translate(0, 5px) scale(0.96); }
     .tray-anchor:hover .hover-tray,
     .tray-anchor:focus-within .hover-tray {
       opacity: 1; pointer-events: auto;
       transform: translate(-50%, 0) scale(1);
     }
+    .tray-anchor:hover .hover-tray.align-right,
+    .tray-anchor:focus-within .hover-tray.align-right {
+      transform: translate(0, 0) scale(1);
+    }
     .tray-card {
-      background: rgba(10, 15, 28, 0.92);
-      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-      border-radius: 10px; padding: 5px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.12);
-      display: flex; flex-direction: column; gap: 2px; min-width: 78px;
+      background: rgba(14, 14, 16, 0.84);
+      backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border-radius: 10px; padding: 3px;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+      display: inline-flex; flex-direction: row; align-items: center; gap: 2px;
     }
-    .tray-card.horiz { flex-direction: row; min-width: auto; gap: 3px; }
     .tray-opt {
-      background: transparent; color: rgba(226, 232, 240, 0.86);
-      border: none; border-radius: 6px; padding: 5px 10px;
+      background: transparent; color: rgba(255, 255, 255, 0.56);
+      border: none; border-radius: 7px; padding: 5px 9px;
       font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums;
-      cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      white-space: nowrap;
-      transition: background-color 0.14s ease, color 0.14s ease;
+      letter-spacing: -0.01em; cursor: pointer; white-space: nowrap;
+      transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
     }
-    .tray-opt:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
-    .tray-opt.active { color: #ffffff; font-weight: 600; background: rgba(255, 255, 255, 0.08); }
-    .tray-dot { width: 5px; height: 5px; border-radius: 50%; background: #10b981; opacity: 0; transition: opacity 0.15s ease; }
-    .tray-opt.active .tray-dot { opacity: 1; }
+    .tray-opt:hover { color: #ffffff; background: rgba(255, 255, 255, 0.09); }
+    .tray-opt:active { transform: scale(0.95); }
+    .tray-opt.active {
+      background: rgba(255, 255, 255, 0.94);
+      color: #09090b;
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
 
-    /* Minimal Micro-Tooltip for Icon Buttons */
+    /* Minimal Obsidian Micro-Tooltip for Icon Buttons */
     .ctrl-tip {
       position: absolute; bottom: calc(100% + 8px); left: 50%;
       transform: translate(-50%, 4px);
-      padding: 3px 7px; border-radius: 6px;
-      background: rgba(10, 15, 28, 0.92);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.1);
-      color: #f8fafc; font-size: 10.5px; font-weight: 500; white-space: nowrap;
+      padding: 3px 8px; border-radius: 6px;
+      background: rgba(14, 14, 16, 0.88);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+      color: #fafafa; font-size: 10.5px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap;
       pointer-events: none; opacity: 0;
       transition: opacity 0.15s ease, transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -517,12 +526,12 @@
               <div class="ctrl-group">
                 <div class="tray-anchor" id="rateWrap">
                   <button type="button" class="ctrl-rate-btn" id="ctrlRateBtn" aria-label="Playback Speed">1x</button>
-                  <div class="hover-tray">
+                  <div class="hover-tray align-right">
                     <div class="tray-card" id="rateTrayCard">
-                      <button type="button" class="tray-opt" data-rate="0.75"><span>0.75x</span><span class="tray-dot"></span></button>
-                      <button type="button" class="tray-opt active" data-rate="1"><span>1x</span><span class="tray-dot"></span></button>
-                      <button type="button" class="tray-opt" data-rate="1.25"><span>1.25x</span><span class="tray-dot"></span></button>
-                      <button type="button" class="tray-opt" data-rate="1.5"><span>1.5x</span><span class="tray-dot"></span></button>
+                      <button type="button" class="tray-opt" data-rate="0.75">0.75x</button>
+                      <button type="button" class="tray-opt active" data-rate="1">1x</button>
+                      <button type="button" class="tray-opt" data-rate="1.25">1.25x</button>
+                      <button type="button" class="tray-opt" data-rate="1.5">1.5x</button>
                     </div>
                   </div>
                 </div>
