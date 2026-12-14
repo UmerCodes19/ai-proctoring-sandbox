@@ -312,7 +312,7 @@ class WatchIntegrityStore:
             ):
                 client_wall_sec = max(0.0, float(client_wall_delta_ms) / 1000.0)
                 ratio = client_wall_sec / max(wall_delta, 0.5)
-                if ratio > 1.35 or ratio < 0.50:
+                if ratio > 1.35 or (ratio < 0.45 and wall_delta <= 12.0):
                     anomalies.append("JS_CLOCK_DILATION_SUSPECT")
 
             if anomalies:
@@ -388,6 +388,9 @@ class WatchIntegrityStore:
             )
             start_bucket = int(prev_pos // self.bucket_size_seconds)
             end_bucket = int(position_seconds // self.bucket_size_seconds)
+            if st.duration_seconds > 0 and position_seconds >= st.duration_seconds - 1.5:
+                final_bucket = int(max(0.0, st.duration_seconds - 0.01) // self.bucket_size_seconds)
+                end_bucket = max(end_bucket, final_bucket)
             for b in range(start_bucket, end_bucket + 1):
                 st.verified_buckets.add(b)
 

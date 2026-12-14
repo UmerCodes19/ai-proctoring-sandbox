@@ -1149,6 +1149,7 @@
         vid.addEventListener("loadedmetadata", () => { videoDuration = vid.duration || 0; renderBuckets(); updateRecordBanner(); });
         vid.addEventListener("play", () => onPlayerPlayState(true));
         vid.addEventListener("pause", () => onPlayerPlayState(false));
+        vid.addEventListener("ended", () => onPlayerEnded());
         vid.addEventListener("ratechange", () => onRateChanged(vid.playbackRate));
         vid.addEventListener("seeked", () => onSeeked(vid.currentTime));
         activePlayer = {
@@ -1175,7 +1176,10 @@
             playerVars: { controls: 0, modestbranding: 1, rel: 0, playsinline: 1, iv_load_policy: 3 },
             events: {
               onReady: () => resolve(p),
-              onStateChange: (e) => onPlayerPlayState(e.data === window.YT.PlayerState.PLAYING),
+              onStateChange: (e) => {
+                if (e.data === window.YT.PlayerState.ENDED) onPlayerEnded();
+                else onPlayerPlayState(e.data === window.YT.PlayerState.PLAYING);
+              },
               onPlaybackRateChange: (e) => onRateChanged(e.data),
             },
           });
@@ -1241,7 +1245,7 @@
         vp.on("play", () => { if (!vmPlaying) { vmPlaying = true; onPlayerPlayState(true); } });
         vp.on("playing", () => { if (!vmPlaying) { vmPlaying = true; onPlayerPlayState(true); } });
         vp.on("pause", () => { if (vmPlaying) { vmPlaying = false; onPlayerPlayState(false); } });
-        vp.on("ended", () => { if (vmPlaying) { vmPlaying = false; onPlayerPlayState(false); } });
+        vp.on("ended", () => { vmPlaying = false; onPlayerEnded(); });
         vp.on("playbackratechange", (d) => { vmRate = d.playbackRate || 1; onRateChanged(vmRate); });
         vp.on("seeked", (d) => { vmTime = d.seconds || 0; onSeeked(vmTime); });
 
@@ -1282,7 +1286,12 @@
       if (playing) {
         stopReasons.windowBlurred = false;
         hidePauseOverlay();
-        claimTabLease();
+        claimTabLease().then(() => {
+          if (!getActiveStopReason()) {
+            lastHeartbeatWallMs = Date.now();
+            sendServerHeartbeat();
+          }
+        });
         lastTickPlayhead = activePlayer ? activePlayer.getTime() : currentPlayhead;
         lastHeartbeatWallMs = Date.now();
         lastClientHeartbeatPerfMs = performance.now();
@@ -1290,8 +1299,25 @@
         // Immediately verify when playback starts
         runCheck();
       } else {
+        // Flush any watched seconds before pausing so no partial chunk is dropped
+        if (!stopReasons.aiBlocked && !stopReasons.tabHidden && !stopReasons.leaseSuperseded && currentPlayhead > 0) {
+          sendServerHeartbeat({ position_seconds: currentPlayhead });
+        }
         addAuditRow("PAUSE", currentPlayhead, currentPlayhead, currentRate, "STOPPED", "Video paused");
       }
+      updateRecordBanner();
+    }
+
+    function onPlayerEnded() {
+      // Flush final heartbeat at videoDuration so the last chunk (e.g., 60s-61s) always credits to 100%
+      if (videoDuration > 0 && !stopReasons.aiBlocked && !stopReasons.tabHidden && !stopReasons.leaseSuperseded) {
+        currentPlayhead = videoDuration;
+        maxReachedSec = videoDuration;
+        sendServerHeartbeat({ position_seconds: videoDuration });
+      }
+      playerIsPlaying = false;
+      addAuditRow("ENDED", videoDuration || currentPlayhead, videoDuration || currentPlayhead, currentRate, "RECORDED", "Video completed");
+      renderBuckets();
       updateRecordBanner();
     }
 
@@ -1332,14 +1358,29 @@
     }, 1000);
 
     /* ---------------- Anomaly Classification & Rich Camera Overlay ---------------- */
+    let multiFaceStreak = 0;
+    const MULTI_FACE_GRACE_CHECKS = 3; // ~6s amber warning before pausing on persistent multiple faces
+
     function extractAnomalies(res) {
       const list = [];
       if (!res) return list;
       if (res.face_count === 0 || res.status === "NO_FACE") {
+        multiFaceStreak = 0;
         list.push({ code: "NO_FACE", label: "NO PERSON DETECTED", color: "#ef4444" });
       }
       if (res.face_count > 1 || res.status === "MULTIPLE_FACES") {
-        list.push({ code: "MULTIPLE_FACES", label: `MULTIPLE FACES (${res.face_count})`, color: "#ef4444" });
+        multiFaceStreak++;
+        if (multiFaceStreak > MULTI_FACE_GRACE_CHECKS) {
+          list.push({ code: "MULTIPLE_FACES", label: `MULTIPLE FACES (${res.face_count})`, color: "#ef4444" });
+        } else {
+          list.push({
+            code: "MULTIPLE_FACES_WARN",
+            label: `MULTIPLE FACES (${res.face_count}) · Warning ${multiFaceStreak}/${MULTI_FACE_GRACE_CHECKS}`,
+            color: "#f59e0b",
+          });
+        }
+      } else {
+        multiFaceStreak = 0;
       }
       const dmVerdict = res.decision_meta?.final_verdict;
       const isDegradedAbstain = dmVerdict === "UNVERIFIED_DEGRADED" || dmVerdict === "ABSTAIN_UNCERTAIN";
