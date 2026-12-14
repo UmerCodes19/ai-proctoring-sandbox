@@ -1857,7 +1857,7 @@
           res.identity_matched === true &&
           !(res.temporal_signals && res.temporal_signals.replay_loop_detected)
         ) {
-          const burstFrames = await captureBurst(3, 250);
+          const burstFrames = await captureBurst(5, 180);
           if (burstFrames.length >= 2) {
             const br = await fetch("/api/v1/verify-burst", {
               method: "POST",

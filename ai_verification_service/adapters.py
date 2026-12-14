@@ -449,6 +449,7 @@ class ProctoringPipelineAdapter:
                 pitch_deg=pose_3d_dict["pitch_deg"] if pose_3d_dict else None,
                 parallax_ratio=parallax_ratio,
                 blink_score=blink_score,
+                gaze_scores=gaze_scores_dict,
             )
             temporal_dict = asdict(temporal)
             # Continuous Multimodal Liveness Fusion:

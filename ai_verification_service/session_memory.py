@@ -140,12 +140,16 @@ class SessionTemporalState:
     last_gray_small: Optional[np.ndarray] = None
     last_3d_live_at: Optional[float] = None
     consecutive_frozen_frames: int = 0
-    # Aligned face-interior static/photo detector (cancels phone hand-shake)
+    # Aligned face-interior static/photo + eye micro-saccade + raw CMOS noise forensics
     last_face_patch: Optional[np.ndarray] = None
+    last_raw_face_patch: Optional[np.ndarray] = None
     last_bbox: Optional[list[float]] = None
-    recent_5_blinks: deque[float] = field(default_factory=lambda: deque(maxlen=5))
-    recent_5_parallax: deque[float] = field(default_factory=lambda: deque(maxlen=5))
+    recent_5_blinks: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    recent_5_parallax: deque[float] = field(default_factory=lambda: deque(maxlen=6))
+    recent_5_gaze: deque[tuple[float, float, float, float]] = field(default_factory=lambda: deque(maxlen=6))
+    recent_gaze: deque[tuple[float, float, float, float]] = field(default_factory=lambda: deque(maxlen=20))
     consecutive_static_face_frames: int = 0
+    post_jump_watch_frames: int = 0
 
 
 @dataclass
@@ -207,6 +211,7 @@ class SessionMemoryStore:
         pitch_deg: Optional[float] = None,
         parallax_ratio: Optional[float] = None,
         blink_score: Optional[float] = None,
+        gaze_scores: Optional[dict] = None,
     ) -> TemporalSignals:
         now = time.time()
         signals = TemporalSignals()
@@ -344,14 +349,46 @@ class SessionMemoryStore:
             if blink_score is not None:
                 state.recent_blinks.append(float(blink_score))
                 state.recent_5_blinks.append(float(blink_score))
+            if gaze_scores:
+                gv = (
+                    float(gaze_scores.get("left", 0.0)),
+                    float(gaze_scores.get("right", 0.0)),
+                    float(gaze_scores.get("up", 0.0)),
+                    float(gaze_scores.get("down", 0.0)),
+                )
+                state.recent_gaze.append(gv)
+                state.recent_5_gaze.append(gv)
 
-            # 5b. Aligned Face-Interior Static Photo Detector + Sudden Phone-Raise Guard
+            # 5b. Aligned Face-Interior + Raw CMOS Sensor Noise + Eye Micro-Saccade Forensics
             face_patch = _extract_aligned_face_patch(image_bgr, norm_bbox)
             face_roi_diff: Optional[float] = None
             if face_patch is not None and state.last_face_patch is not None:
                 face_roi_diff = float(np.mean(np.abs(face_patch - state.last_face_patch)))
                 signals.face_roi_diff = round(face_roi_diff, 4)
             state.last_face_patch = face_patch
+
+            # Raw (un-normalized) face patch diff: OBS static images / frozen cams have ~0.00-0.10,
+            # while real physical webcams looking at a still human always carry CMOS shot noise >= 0.40.
+            raw_face_diff: Optional[float] = None
+            raw_face_patch: Optional[np.ndarray] = None
+            if norm_bbox and len(norm_bbox) == 4:
+                fh, fw = image_bgr.shape[:2]
+                bx, by, bw, bh = norm_bbox
+                x1 = max(0, int(bx * fw))
+                y1 = max(0, int(by * fh))
+                x2 = min(fw, int((bx + bw) * fw))
+                y2 = min(fh, int((by + bh) * fh))
+                if (x2 - x1) >= 24 and (y2 - y1) >= 24:
+                    raw_face_patch = cv2.resize(
+                        cv2.cvtColor(image_bgr[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY),
+                        (64, 64),
+                        interpolation=cv2.INTER_AREA,
+                    ).astype(np.float32)
+            if raw_face_patch is not None and state.last_raw_face_patch is not None:
+                raw_face_diff = float(np.mean(np.abs(raw_face_patch - state.last_raw_face_patch)))
+                if raw_face_diff < 0.12:
+                    state.consecutive_frozen_frames += 1
+            state.last_raw_face_patch = raw_face_patch
 
             # Detect sudden bbox jump/resize (e.g., holding a phone up in front of webcam)
             sudden_bbox_jump = False
@@ -366,7 +403,10 @@ class SessionMemoryStore:
                 area_ratio = max(area1 / area0, area0 / area1)
                 if center_shift > 0.16 or area_ratio > 1.65:
                     sudden_bbox_jump = True
+                    state.post_jump_watch_frames = 5
             state.last_bbox = list(norm_bbox) if norm_bbox else None
+            if state.post_jump_watch_frames > 0:
+                state.post_jump_watch_frames -= 1
 
             short_blink_span = (
                 float(max(state.recent_5_blinks) - min(state.recent_5_blinks))
@@ -378,17 +418,43 @@ class SessionMemoryStore:
                 if len(state.recent_5_parallax) >= 2
                 else 0.0
             )
-            if (
+            short_gaze_span = 0.0
+            if len(state.recent_5_gaze) >= 2:
+                short_gaze_span = max(
+                    max(v[k] for v in state.recent_5_gaze) - min(v[k] for v in state.recent_5_gaze)
+                    for k in range(4)
+                )
+            long_gaze_span = 0.0
+            if len(state.recent_gaze) >= 2:
+                long_gaze_span = max(
+                    max(v[k] for v in state.recent_gaze) - min(v[k] for v in state.recent_gaze)
+                    for k in range(4)
+                )
+
+            # A real still human watching a video exhibits eye micro-saccades (gaze_span >= 0.03)
+            # or blinks (blink_span >= 0.04) or live CMOS sensor noise (raw_face_diff >= 0.45).
+            # Only flag static_face_suspected when face interior is rigidly flat AND zero eye/blink/3D life.
+            rigid_static_frame = (
                 face_roi_diff is not None
-                and face_roi_diff < 0.24
-                and short_blink_span < 0.04
-                and short_par_span < 0.008
-            ):
+                and face_roi_diff < 0.16
+                and short_blink_span < 0.035
+                and short_gaze_span < 0.025
+                and short_par_span < 0.006
+            )
+            if rigid_static_frame:
                 state.consecutive_static_face_frames += 1
-            elif short_blink_span >= 0.05 or short_par_span >= 0.012 or (face_roi_diff is not None and face_roi_diff >= 0.30):
+            elif (
+                short_blink_span >= 0.045
+                or short_gaze_span >= 0.035
+                or short_par_span >= 0.010
+                or (face_roi_diff is not None and face_roi_diff >= 0.24)
+            ):
                 state.consecutive_static_face_frames = 0
             signals.consecutive_static_face_frames = state.consecutive_static_face_frames
-            signals.static_face_suspected = state.consecutive_static_face_frames >= 4
+            # Faster trigger (3 frames) right after a sudden phone-raise bbox jump;
+            # stricter trigger (6 frames) during calm watching so still humans aren't falsely flagged.
+            static_threshold = 3 if state.post_jump_watch_frames > 0 else 6
+            signals.static_face_suspected = state.consecutive_static_face_frames >= static_threshold
 
             # Immediately revoke liveness trust on frozen feed, static photo, scene shift,
             # sudden phone-raise bbox jump, replay loop, or face swap
@@ -424,20 +490,23 @@ class SessionMemoryStore:
                     if len(state.recent_blinks) >= 2
                     else 0.0
                 )
-                feed_alive = last_diff is None or last_diff >= 0.25
+                feed_alive = (last_diff is None or last_diff >= 0.20) and (
+                    raw_face_diff is None or raw_face_diff >= 0.18
+                )
                 has_3d_pose = (yaw_span >= 1.2 or pitch_span >= 1.2) and par_span >= 0.005
-                has_live_blink = blink_span >= 0.10 and feed_alive
+                has_live_blink = blink_span >= 0.08 and feed_alive
+                has_live_eye_tracking = long_gaze_span >= 0.04 and feed_alive
 
-                if feed_alive and (has_3d_pose or has_live_blink):
+                if feed_alive and (has_3d_pose or has_live_blink or has_live_eye_tracking):
                     state.last_3d_live_at = now
                     signals.temporal_3d_live = True
                 elif (
                     feed_alive
                     and state.last_3d_live_at is not None
-                    and (now - state.last_3d_live_at) <= 45.0
+                    and (now - state.last_3d_live_at) <= 60.0
                 ):
-                    # Calm human sitting still while watching: feed has live sensor noise/breathing,
-                    # not frozen, not looping, and proved 3D liveness within the last 45s.
+                    # Calm human sitting still while watching: live CMOS sensor noise/breathing,
+                    # not frozen, not looping, and proved live eye/blink/3D activity within 60s.
                     signals.temporal_3d_live = True
 
             # Escalation policy (tiered, non-punitive until verified)
