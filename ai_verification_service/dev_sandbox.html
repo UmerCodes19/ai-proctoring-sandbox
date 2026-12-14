@@ -220,7 +220,7 @@
     .ctrl-time .sep { color: rgba(148, 163, 184, 0.55); margin: 0 3px; }
     .ctrl-time .dur { color: rgba(203, 213, 225, 0.72); }
 
-    /* Clean borderless speed toggle (zero select box clutter) */
+    /* Clean borderless speed toggle + Hover Popup Trays (Volume slide-out, Speed, Rewind) */
     .ctrl-rate-btn {
       height: 28px; padding: 0 8px; min-width: 42px;
       background: transparent; color: rgba(248, 250, 252, 0.88);
@@ -232,10 +232,100 @@
     .ctrl-rate-btn:hover { background: rgba(255, 255, 255, 0.13); color: #ffffff; }
     .ctrl-rate-btn:active { transform: scale(0.93); }
 
+    /* Inline Hover-Expanding Volume Control Bar (GPU grid-template-columns + opacity) */
+    .vol-wrap {
+      display: inline-flex; align-items: center;
+      border-radius: 9px; padding-right: 2px;
+      transition: background-color 0.2s ease;
+    }
+    .vol-wrap:hover, .vol-wrap.dragging { background: rgba(255, 255, 255, 0.08); }
+    .vol-drawer {
+      display: grid; grid-template-columns: 0fr;
+      opacity: 0;
+      transition: grid-template-columns 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    }
+    .vol-wrap:hover .vol-drawer,
+    .vol-wrap.dragging .vol-drawer,
+    .vol-wrap:focus-within .vol-drawer {
+      grid-template-columns: 1fr;
+      opacity: 1;
+    }
+    .vol-drawer-inner { overflow: hidden; display: flex; align-items: center; }
+    .vol-slider-hit {
+      width: 74px; height: 28px; margin: 0 8px 0 4px;
+      display: flex; align-items: center; cursor: pointer; touch-action: none;
+    }
+    .vol-track {
+      position: relative; width: 100%; height: 4px;
+      background: rgba(255, 255, 255, 0.24); border-radius: 999px;
+    }
+    .vol-fill {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 100%;
+      background: #ffffff; border-radius: 999px;
+    }
+    .vol-thumb {
+      position: absolute; top: 50%; left: 100%;
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+      transform: translate(-50%, -50%) scale(0.85);
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .vol-slider-hit:hover .vol-thumb,
+    .vol-wrap.dragging .vol-thumb { transform: translate(-50%, -50%) scale(1.15); }
+
+    /* Frosted Hover Popup Trays (Speed & Rewind) */
+    .tray-anchor { position: relative; display: inline-flex; align-items: center; }
+    .hover-tray {
+      position: absolute; bottom: 100%; left: 50%;
+      transform: translate(-50%, 6px) scale(0.95);
+      padding-bottom: 10px; /* invisible hover bridge */
+      opacity: 0; pointer-events: none; z-index: 22;
+      transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tray-anchor:hover .hover-tray,
+    .tray-anchor:focus-within .hover-tray {
+      opacity: 1; pointer-events: auto;
+      transform: translate(-50%, 0) scale(1);
+    }
+    .tray-card {
+      background: rgba(10, 15, 28, 0.92);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border-radius: 10px; padding: 5px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      display: flex; flex-direction: column; gap: 2px; min-width: 78px;
+    }
+    .tray-card.horiz { flex-direction: row; min-width: auto; gap: 3px; }
+    .tray-opt {
+      background: transparent; color: rgba(226, 232, 240, 0.86);
+      border: none; border-radius: 6px; padding: 5px 10px;
+      font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums;
+      cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      white-space: nowrap;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .tray-opt:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+    .tray-opt.active { color: #ffffff; font-weight: 600; background: rgba(255, 255, 255, 0.08); }
+    .tray-dot { width: 5px; height: 5px; border-radius: 50%; background: #10b981; opacity: 0; transition: opacity 0.15s ease; }
+    .tray-opt.active .tray-dot { opacity: 1; }
+
+    /* Minimal Micro-Tooltip for Icon Buttons */
+    .ctrl-tip {
+      position: absolute; bottom: calc(100% + 8px); left: 50%;
+      transform: translate(-50%, 4px);
+      padding: 3px 7px; border-radius: 6px;
+      background: rgba(10, 15, 28, 0.92);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.1);
+      color: #f8fafc; font-size: 10.5px; font-weight: 500; white-space: nowrap;
+      pointer-events: none; opacity: 0;
+      transition: opacity 0.15s ease, transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ctrl-btn:hover .ctrl-tip { opacity: 1; transform: translate(-50%, 0); }
+
     @media (prefers-reduced-motion: reduce) {
       .video-overlay-bar, .timeline-track, .tl-playhead, .tl-tooltip,
       .icon-play-shape, .icon-pause-shape, .vol-wave, .vol-slash, .fs-corner,
-      #ctrlRewindBtn svg, .video-pause-overlay { transition: none !important; }
+      #ctrlRewindBtn svg, .video-pause-overlay, .vol-drawer, .hover-tray, .ctrl-tip { transition: none !important; }
     }
 
     .stats-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
@@ -372,7 +462,7 @@
             </div>
             <div class="player-ctrl-row">
               <div class="ctrl-group">
-                <button type="button" class="ctrl-btn" id="ctrlPlayBtn" title="Play / Pause (Space)" aria-label="Play or Pause">
+                <button type="button" class="ctrl-btn" id="ctrlPlayBtn" aria-label="Play or Pause">
                   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path class="icon-play-shape" d="M7.5 5.25c0-1.08 1.18-1.74 2.11-1.18l10.2 6.17c.9.54.9 1.84 0 2.38l-10.2 6.17c-.93.56-2.11-.1-2.11-1.18V5.25z"/>
                     <g class="icon-pause-shape">
@@ -380,33 +470,71 @@
                       <rect x="14" y="4.5" width="4" height="15" rx="1.4"/>
                     </g>
                   </svg>
+                  <span class="ctrl-tip" id="playTipTxt">Play</span>
                 </button>
-                <button type="button" class="ctrl-btn" id="ctrlRewindBtn" title="Rewind 10s (Left Arrow)" aria-label="Rewind 10 seconds">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-                    <path d="M3 3v5h5"/>
-                  </svg>
-                </button>
-                <button type="button" class="ctrl-btn" id="ctrlMuteBtn" title="Mute / Unmute (M)" aria-label="Mute or Unmute">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
-                    <path class="vol-wave" d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-                    <path class="vol-wave" d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-                    <line class="vol-slash" x1="16" y1="9" x2="22" y2="15"/>
-                    <line class="vol-slash" x1="22" y1="9" x2="16" y2="15"/>
-                  </svg>
-                </button>
+
+                <div class="tray-anchor" id="rewindWrap">
+                  <button type="button" class="ctrl-btn" id="ctrlRewindBtn" aria-label="Rewind 10 seconds">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                      <path d="M3 3v5h5"/>
+                    </svg>
+                  </button>
+                  <div class="hover-tray">
+                    <div class="tray-card horiz">
+                      <button type="button" class="tray-opt" data-rewind="5">-5s</button>
+                      <button type="button" class="tray-opt active" data-rewind="10">-10s</button>
+                      <button type="button" class="tray-opt" data-rewind="30">-30s</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="vol-wrap" id="volWrap">
+                  <button type="button" class="ctrl-btn" id="ctrlMuteBtn" aria-label="Mute or Unmute">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+                      <path class="vol-wave" d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                      <path class="vol-wave" d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                      <line class="vol-slash" x1="16" y1="9" x2="22" y2="15"/>
+                      <line class="vol-slash" x1="22" y1="9" x2="16" y2="15"/>
+                    </svg>
+                  </button>
+                  <div class="vol-drawer">
+                    <div class="vol-drawer-inner">
+                      <div class="vol-slider-hit" id="volSliderHit" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                        <div class="vol-track">
+                          <div class="vol-fill" id="volFill"></div>
+                          <div class="vol-thumb" id="volThumb"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <span class="ctrl-time" id="ctrlTimeTxt">0:00<span class="sep">/</span><span class="dur">0:00</span></span>
               </div>
+
               <div class="ctrl-group">
-                <button type="button" class="ctrl-rate-btn" id="ctrlRateBtn" title="Playback Speed (click to cycle)">1x</button>
-                <button type="button" class="ctrl-btn" id="ctrlFsBtn" title="Fullscreen (F)" aria-label="Toggle Fullscreen">
+                <div class="tray-anchor" id="rateWrap">
+                  <button type="button" class="ctrl-rate-btn" id="ctrlRateBtn" aria-label="Playback Speed">1x</button>
+                  <div class="hover-tray">
+                    <div class="tray-card" id="rateTrayCard">
+                      <button type="button" class="tray-opt" data-rate="0.75"><span>0.75x</span><span class="tray-dot"></span></button>
+                      <button type="button" class="tray-opt active" data-rate="1"><span>1x</span><span class="tray-dot"></span></button>
+                      <button type="button" class="tray-opt" data-rate="1.25"><span>1.25x</span><span class="tray-dot"></span></button>
+                      <button type="button" class="tray-opt" data-rate="1.5"><span>1.5x</span><span class="tray-dot"></span></button>
+                    </div>
+                  </div>
+                </div>
+
+                <button type="button" class="ctrl-btn" id="ctrlFsBtn" aria-label="Toggle Fullscreen">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path class="fs-corner fs-tl" d="M8 3H5a2 2 0 0 0-2 2v3"/>
                     <path class="fs-corner fs-tr" d="M21 8V5a2 2 0 0 0-2-2h-3"/>
                     <path class="fs-corner fs-bl" d="M3 16v3a2 2 0 0 0 2 2h3"/>
                     <path class="fs-corner fs-br" d="M16 21h3a2 2 0 0 0 2-2v-3"/>
                   </svg>
+                  <span class="ctrl-tip" id="fsTipTxt">Fullscreen</span>
                 </button>
               </div>
             </div>
@@ -865,6 +993,8 @@
       document.getElementById("mPlayhead").textContent = timeStr;
       ctrlTimeTxt.innerHTML = `${fmtSec(currentPlayhead)}<span class="sep">/</span><span class="dur">${fmtSec(videoDuration)}</span>`;
       ctrlPlayBtn.classList.toggle("is-playing", Boolean(playerIsPlaying));
+      const playTip = document.getElementById("playTipTxt");
+      if (playTip) playTip.textContent = playerIsPlaying ? "Pause" : "Play";
       document.getElementById("mVerified").textContent = `${Math.round(verifiedSecondsTotal)}s (${pct}%)`;
       document.getElementById("mRate").textContent = `${currentRate.toFixed(2)}x`;
       if (!playerIsPlaying) showPlayerControls(false);
@@ -1018,6 +1148,7 @@
           pause: () => vid.pause(),
           seekTo: (s) => { vid.currentTime = s; },
           setRate: (r) => { vid.playbackRate = r; },
+          setVolume: (v) => { vid.volume = v; vid.muted = v <= 0; },
           toggleMute: () => { vid.muted = !vid.muted; return vid.muted; },
           getTime: () => vid.currentTime || 0,
           getDuration: () => vid.duration || 0,
@@ -1048,6 +1179,7 @@
           pause: () => yt.pauseVideo(),
           seekTo: (s) => yt.seekTo && yt.seekTo(s, true),
           setRate: (r) => yt.setPlaybackRate && yt.setPlaybackRate(r),
+          setVolume: (v) => { yt.setVolume?.(Math.round(v * 100)); if (v <= 0) yt.mute?.(); else yt.unMute?.(); },
           toggleMute: () => { if (yt.isMuted && yt.isMuted()) { yt.unMute(); return false; } yt.mute?.(); return true; },
           getTime: () => yt.getCurrentTime ? yt.getCurrentTime() : 0,
           getDuration: () => yt.getDuration ? yt.getDuration() : 0,
@@ -1124,6 +1256,7 @@
           pause: () => { vmPlaying = false; vp.pause().catch(() => {}); },
           seekTo: (s) => { vmTime = s; vp.setCurrentTime(s).catch(() => {}); },
           setRate: (r) => { vmRate = r; vp.setPlaybackRate(r).catch(() => {}); },
+          setVolume: (v) => { vmMuted = v <= 0; vp.setVolume(v).catch(() => {}); vp.setMuted(vmMuted).catch(() => {}); },
           toggleMute: () => { vmMuted = !vmMuted; vp.setMuted(vmMuted).catch(() => {}); return vmMuted; },
           getTime: () => vmTime,
           getDuration: () => vmDur,
@@ -1791,8 +1924,46 @@
       challengeBanner.textContent = data.ready ? "Camera Readiness PASSED!" : `Issues: ${(data.issues || []).join(", ")}`;
     }
 
-    // Event wiring — Sleek Animated Controls, Smooth Pointer Scrubbing & Keyboard Shortcuts
-    const ALLOWED_RATES = [1, 1.25, 1.5];
+    // Event wiring — Sleek Animated Controls, Hover Trays (Volume/Speed/Rewind), Smooth Scrubbing & Shortcuts
+    const ALLOWED_RATES = [0.75, 1, 1.25, 1.5];
+    let currentVolume = 1.0;
+    let lastNonZeroVolume = 1.0;
+
+    function applyVolumeUI(vol) {
+      currentVolume = Math.max(0, Math.min(1, vol));
+      if (currentVolume > 0.01) lastNonZeroVolume = currentVolume;
+      const pct = Math.round(currentVolume * 100);
+      document.getElementById("volFill").style.width = `${pct}%`;
+      document.getElementById("volThumb").style.left = `${pct}%`;
+      document.getElementById("volSliderHit").setAttribute("aria-valuenow", String(pct));
+      ctrlMuteBtn.classList.toggle("is-muted", currentVolume <= 0.001);
+      activePlayer?.setVolume?.(currentVolume);
+    }
+
+    function applyRateSelection(rate) {
+      ctrlRateBtn.textContent = `${rate}x`;
+      document.querySelectorAll("#rateTrayCard .tray-opt").forEach((btn) => {
+        btn.classList.toggle("active", Number(btn.dataset.rate) === rate);
+      });
+      activePlayer?.setRate?.(rate);
+      onRateChanged(rate);
+      showPlayerControls(true);
+    }
+
+    function performRewind(sec) {
+      if (!activePlayer) return;
+      ctrlRewindBtn.classList.remove("spinning");
+      void ctrlRewindBtn.offsetWidth;
+      ctrlRewindBtn.classList.add("spinning");
+      setTimeout(() => ctrlRewindBtn.classList.remove("spinning"), 320);
+      const target = Math.max(0, currentPlayhead - sec);
+      activePlayer.seekTo?.(target);
+      currentPlayhead = target;
+      lastTickPlayhead = target;
+      renderBuckets();
+      updateRecordBanner();
+      showPlayerControls(true);
+    }
 
     ctrlPlayBtn.onclick = () => {
       if (!activePlayer) return;
@@ -1800,43 +1971,74 @@
       showPlayerControls(true);
     };
 
-    ctrlRewindBtn.onclick = () => {
-      if (!activePlayer) return;
-      ctrlRewindBtn.classList.remove("spinning");
-      void ctrlRewindBtn.offsetWidth;
-      ctrlRewindBtn.classList.add("spinning");
-      setTimeout(() => ctrlRewindBtn.classList.remove("spinning"), 320);
-      const target = Math.max(0, currentPlayhead - 10);
-      activePlayer.seekTo?.(target);
-      currentPlayhead = target;
-      lastTickPlayhead = target;
-      renderBuckets();
-      updateRecordBanner();
-      showPlayerControls(true);
-    };
+    ctrlRewindBtn.onclick = () => performRewind(10);
+    document.querySelectorAll("#rewindWrap .tray-opt").forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        performRewind(Number(btn.dataset.rewind || 10));
+      };
+    });
 
     ctrlMuteBtn.onclick = () => {
-      if (!activePlayer?.toggleMute) return;
-      const muted = activePlayer.toggleMute();
-      ctrlMuteBtn.classList.toggle("is-muted", Boolean(muted));
+      if (!activePlayer) return;
+      if (currentVolume > 0.001) {
+        applyVolumeUI(0);
+      } else {
+        applyVolumeUI(lastNonZeroVolume || 1.0);
+      }
       showPlayerControls(true);
     };
 
+    // Smooth click & drag volume slider inside hover slide-out drawer
+    const volWrap = document.getElementById("volWrap");
+    const volSliderHit = document.getElementById("volSliderHit");
+    let draggingVol = false;
+    function setVolFromClientX(clientX) {
+      const rect = volSliderHit.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      applyVolumeUI(ratio);
+    }
+    volSliderHit.addEventListener("pointerdown", (ev) => {
+      draggingVol = true;
+      volWrap.classList.add("dragging");
+      volSliderHit.setPointerCapture?.(ev.pointerId);
+      setVolFromClientX(ev.clientX);
+    });
+    volSliderHit.addEventListener("pointermove", (ev) => {
+      if (draggingVol) setVolFromClientX(ev.clientX);
+    });
+    volSliderHit.addEventListener("pointerup", (ev) => {
+      if (!draggingVol) return;
+      draggingVol = false;
+      volWrap.classList.remove("dragging");
+      volSliderHit.releasePointerCapture?.(ev.pointerId);
+    });
+    volSliderHit.addEventListener("pointercancel", () => {
+      draggingVol = false;
+      volWrap.classList.remove("dragging");
+    });
+
+    // Speed button click cycles + hover tray selects any speed directly
     ctrlRateBtn.onclick = () => {
       const idx = ALLOWED_RATES.indexOf(currentRate);
-      const nextRate = ALLOWED_RATES[(idx + 1) % ALLOWED_RATES.length];
-      ctrlRateBtn.textContent = `${nextRate}x`;
-      activePlayer?.setRate?.(nextRate);
-      onRateChanged(nextRate);
-      showPlayerControls(true);
+      applyRateSelection(ALLOWED_RATES[(idx + 1) % ALLOWED_RATES.length]);
     };
+    document.querySelectorAll("#rateTrayCard .tray-opt").forEach((btn) => {
+      btn.onclick = (ev) => {
+        ev.stopPropagation();
+        applyRateSelection(Number(btn.dataset.rate || 1));
+      };
+    });
 
     ctrlFsBtn.onclick = () => {
       if (document.fullscreenElement) document.exitFullscreen?.();
       else playerStageEl.requestFullscreen?.();
     };
     document.addEventListener("fullscreenchange", () => {
-      ctrlFsBtn.classList.toggle("is-fs", Boolean(document.fullscreenElement));
+      const isFs = Boolean(document.fullscreenElement);
+      ctrlFsBtn.classList.toggle("is-fs", isFs);
+      const fsTip = document.getElementById("fsTipTxt");
+      if (fsTip) fsTip.textContent = isFs ? "Exit Fullscreen" : "Fullscreen";
     });
 
     // Smooth pointer hover preview + click/drag scrubbing on the verified/skipped progress bar
