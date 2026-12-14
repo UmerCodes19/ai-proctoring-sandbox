@@ -47,75 +47,196 @@
     }
     input[type="text"] { flex: 1; min-width: 180px; }
 
-    /* Video Stage + Native-Style In-Video Scrubber Overlay */
+    /* Sleek Minimal Cinema Video Stage */
     .player-stage {
       position: relative; width: 100%; aspect-ratio: 16/9; margin-top: 10px;
-      background: #000; border-radius: 10px; overflow: hidden; border: 1px solid var(--border);
+      background: #02040a; border-radius: 14px; overflow: hidden;
+      box-shadow: 0 18px 42px -16px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(148, 163, 184, 0.14);
+      user-select: none; -webkit-user-select: none;
     }
+    .player-stage:focus-visible { outline: 2px solid rgba(59, 130, 246, 0.7); outline-offset: 2px; }
     .player-stage iframe, .player-stage video { width: 100%; height: 100%; border: 0; display: block; }
-    .video-pause-overlay {
-      position: absolute; inset: 0; background: rgba(11, 17, 32, 0.86);
-      display: none; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 20px; z-index: 20; backdrop-filter: blur(4px);
-    }
-    .video-pause-overlay.open { display: flex; }
-    .video-pause-overlay h3 { margin: 0 0 6px; font-size: 17px; color: #fca5a5; }
-    .video-pause-overlay p { margin: 0 0 14px; font-size: 13px; color: #e2e8f0; max-width: 420px; }
 
-    /* Translucent In-Video Control & Verified Scrubber Bar */
+    .video-pause-overlay {
+      position: absolute; inset: 0; background: rgba(7, 11, 22, 0.84);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; z-index: 24;
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .video-pause-overlay.open { opacity: 1; pointer-events: auto; }
+    .pause-icon-ring {
+      width: 48px; height: 48px; border-radius: 50%; margin-bottom: 12px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(239, 68, 68, 0.14); color: #fca5a5;
+      box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.32);
+    }
+    .video-pause-overlay h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; letter-spacing: -0.02em; color: #f8fafc; }
+    .video-pause-overlay p { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: #cbd5e1; max-width: 380px; }
+    .video-pause-overlay button {
+      background: #f8fafc; color: #0b1120; padding: 8px 18px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; letter-spacing: -0.01em;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+    }
+    .video-pause-overlay button:hover { background: #ffffff; transform: translateY(-1px); }
+    .video-pause-overlay button:active { transform: scale(0.97); }
+
+    /* Minimal Auto-Hide Cinema Controls Scrim */
     .video-overlay-bar {
-      position: absolute; left: 0; right: 0; bottom: 0; z-index: 12;
-      padding: 28px 12px 9px;
-      background: linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.52) 65%, transparent 100%);
-      display: flex; flex-direction: column; gap: 7px;
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 16;
+      padding: 36px 16px 12px;
+      background: linear-gradient(to top, rgba(2, 6, 16, 0.88) 0%, rgba(2, 6, 16, 0.44) 55%, rgba(2, 6, 16, 0) 100%);
+      display: flex; flex-direction: column; gap: 8px;
+      opacity: 1; transform: translateY(0);
+      transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .player-stage.controls-hidden .video-overlay-bar {
+      opacity: 0; transform: translateY(6px); pointer-events: none;
+    }
+
+    /* Generous Hit-Area Scrubber Track (Verified = Emerald, Skipped = Crimson, Remaining = Translucent) */
+    .timeline-hit {
+      position: relative; width: 100%; height: 18px;
+      display: flex; align-items: center; cursor: pointer; touch-action: none;
     }
     .timeline-track {
-      position: relative; width: 100%; height: 5px; background: rgba(255,255,255,0.22);
-      border-radius: 999px; overflow: visible; display: flex; cursor: pointer;
-      transition: height 0.14s ease;
+      position: relative; width: 100%; height: 6px; background: rgba(255, 255, 255, 0.22);
+      border-radius: 999px; overflow: hidden; display: flex;
+      transform: scaleY(0.56); transform-origin: center;
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
     }
-    .timeline-track:hover { height: 9px; }
-    .tl-seg { height: 100%; background: transparent; transition: background 0.2s ease; }
+    .timeline-hit:hover .timeline-track,
+    .timeline-hit.scrubbing .timeline-track { transform: scaleY(1); }
+
+    .tl-seg {
+      height: 100%; background: transparent;
+      transition: background-color 0.25s ease;
+      position: relative;
+    }
     .tl-seg:first-child { border-radius: 999px 0 0 999px; }
     .tl-seg:last-of-type { border-radius: 0 999px 999px 0; }
     .tl-seg.verified { background: #10b981; }
     .tl-seg.skipped { background: #ef4444; }
+
+    .tl-hover-ghost {
+      position: absolute; top: 0; bottom: 0; left: 0; width: 0%;
+      background: rgba(255, 255, 255, 0.22); border-radius: 999px;
+      pointer-events: none; opacity: 0; transition: opacity 0.14s ease;
+    }
+    .timeline-hit:hover .tl-hover-ghost { opacity: 1; }
+
     .tl-playhead {
-      position: absolute; top: 50%; transform: translate(-50%, -50%);
-      width: 12px; height: 12px; border-radius: 50%; background: #ffffff;
-      box-shadow: 0 0 6px rgba(0,0,0,0.75); pointer-events: none; left: 0%;
+      position: absolute; top: 50%; left: 0%;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+      pointer-events: none;
+      transform: translate(-50%, -50%) scale(0);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: left, transform;
     }
+    .timeline-hit:hover .tl-playhead,
+    .timeline-hit.scrubbing .tl-playhead { transform: translate(-50%, -50%) scale(1); }
+
+    /* Floating Cursor Scrubber Tooltip (only on hover/scrub, zero permanent clutter) */
+    .tl-tooltip {
+      position: absolute; bottom: 22px; left: 0%;
+      transform: translate(-50%, 4px);
+      padding: 4px 9px; border-radius: 7px;
+      background: rgba(10, 15, 28, 0.92);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      color: #f8fafc; font-size: 11px; font-weight: 500;
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+      pointer-events: none; opacity: 0;
+      transition: opacity 0.14s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .timeline-hit:hover .tl-tooltip,
+    .timeline-hit.scrubbing .tl-tooltip { opacity: 1; transform: translate(-50%, 0); }
+    .tl-tip-dot { width: 6px; height: 6px; border-radius: 50%; background: #94a3b8; flex-shrink: 0; }
+    .tl-tip-dot.verified { background: #10b981; }
+    .tl-tip-dot.skipped { background: #ef4444; }
+
+    /* Minimal Control Row + Animated SVG Buttons */
     .player-ctrl-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      font-size: 12px; color: #f8fafc;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      color: #f8fafc;
     }
+    .ctrl-group { display: inline-flex; align-items: center; gap: 4px; }
     .ctrl-btn {
-      background: transparent; color: #fff; border: none; padding: 3px 6px;
-      border-radius: 6px; font-size: 14px; line-height: 1; cursor: pointer;
+      position: relative; width: 32px; height: 32px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; color: rgba(248, 250, 252, 0.92);
+      border: none; border-radius: 8px; cursor: pointer;
+      transition: background-color 0.18s ease, color 0.18s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .ctrl-btn:hover { background: rgba(255,255,255,0.16); }
-    .ctrl-select {
-      background: rgba(15,23,42,0.75); color: #f8fafc; border: 1px solid rgba(255,255,255,0.22);
-      border-radius: 6px; padding: 2px 6px; font-size: 11px; cursor: pointer;
+    .ctrl-btn:hover { background: rgba(255, 255, 255, 0.13); color: #ffffff; }
+    .ctrl-btn:active { transform: scale(0.91); }
+    .ctrl-btn svg { width: 17px; height: 17px; display: block; overflow: visible; }
+
+    /* Play <-> Pause smooth SVG morph */
+    .icon-play-shape, .icon-pause-shape {
+      transform-origin: center;
+      transition: opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .ver-chip {
-      font-size: 11px; font-weight: 600; color: #34d399;
-      background: rgba(16,185,129,0.18); border: 1px solid rgba(16,185,129,0.4);
-      padding: 2px 7px; border-radius: 999px;
+    #ctrlPlayBtn .icon-pause-shape { opacity: 0; transform: scale(0.6) rotate(-20deg); }
+    #ctrlPlayBtn.is-playing .icon-play-shape { opacity: 0; transform: scale(0.6) rotate(20deg); }
+    #ctrlPlayBtn.is-playing .icon-pause-shape { opacity: 1; transform: scale(1) rotate(0deg); }
+
+    /* Rewind 10s smooth spin kick */
+    #ctrlRewindBtn svg { transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+    #ctrlRewindBtn.spinning svg { transform: rotate(-48deg); }
+
+    /* Volume wave draw/retract animation */
+    .vol-wave {
+      stroke-dasharray: 20; stroke-dashoffset: 0;
+      transition: stroke-dashoffset 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
     }
-    .missed-notice {
-      display: none; flex-wrap: wrap; align-items: center; gap: 5px;
-      padding: 4px 8px; border-radius: 6px; font-size: 11px; align-self: flex-start;
-      background: rgba(15,23,42,0.82); border: 1px solid rgba(239,68,68,0.55); color: #fecaca;
-      backdrop-filter: blur(4px);
+    .vol-slash {
+      stroke-dasharray: 24; stroke-dashoffset: 24; opacity: 0;
+      transition: stroke-dashoffset 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
     }
-    .missed-notice.open { display: inline-flex; }
-    .missed-pill {
-      background: rgba(239,68,68,0.28); color: #fff; border: 1px solid rgba(239,68,68,0.65);
-      border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 700; cursor: pointer;
-      font-family: ui-monospace, monospace;
+    #ctrlMuteBtn.is-muted .vol-wave { stroke-dashoffset: 20; opacity: 0; }
+    #ctrlMuteBtn.is-muted .vol-slash { stroke-dashoffset: 0; opacity: 1; }
+
+    /* Fullscreen corner expand animation */
+    .fs-corner { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    #ctrlFsBtn:hover .fs-tl { transform: translate(-1.2px, -1.2px); }
+    #ctrlFsBtn:hover .fs-tr { transform: translate(1.2px, -1.2px); }
+    #ctrlFsBtn:hover .fs-bl { transform: translate(-1.2px, 1.2px); }
+    #ctrlFsBtn:hover .fs-br { transform: translate(1.2px, 1.2px); }
+    #ctrlFsBtn.is-fs .fs-tl { transform: translate(2.5px, 2.5px); }
+    #ctrlFsBtn.is-fs .fs-tr { transform: translate(-2.5px, 2.5px); }
+    #ctrlFsBtn.is-fs .fs-bl { transform: translate(2.5px, -2.5px); }
+    #ctrlFsBtn.is-fs .fs-br { transform: translate(-2.5px, -2.5px); }
+
+    .ctrl-time {
+      font-size: 12px; font-weight: 500; letter-spacing: -0.01em;
+      font-variant-numeric: tabular-nums; color: rgba(248, 250, 252, 0.9);
+      padding-left: 4px;
     }
-    .missed-pill:hover { background: rgba(239,68,68,0.55); }
+    .ctrl-time .sep { color: rgba(148, 163, 184, 0.55); margin: 0 3px; }
+    .ctrl-time .dur { color: rgba(203, 213, 225, 0.72); }
+
+    /* Clean borderless speed toggle (zero select box clutter) */
+    .ctrl-rate-btn {
+      height: 28px; padding: 0 8px; min-width: 42px;
+      background: transparent; color: rgba(248, 250, 252, 0.88);
+      border: none; border-radius: 7px; cursor: pointer;
+      font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+      letter-spacing: -0.01em;
+      transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s ease;
+    }
+    .ctrl-rate-btn:hover { background: rgba(255, 255, 255, 0.13); color: #ffffff; }
+    .ctrl-rate-btn:active { transform: scale(0.93); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .video-overlay-bar, .timeline-track, .tl-playhead, .tl-tooltip,
+      .icon-play-shape, .icon-pause-shape, .vol-wave, .vol-slash, .fs-corner,
+      #ctrlRewindBtn svg, .video-pause-overlay { transition: none !important; }
+    }
 
     .stats-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
     @media (max-width: 640px) { .stats-4 { grid-template-columns: repeat(2, 1fr); } }
@@ -221,8 +342,15 @@
           <button type="button" id="loadVideoBtn">Load</button>
         </div>
 
-        <div class="player-stage" id="playerMount">
+        <div class="player-stage" id="playerMount" tabindex="0" aria-label="Proctored Video Player">
           <div class="video-pause-overlay" id="videoPauseOverlay">
+            <div class="pause-icon-ring" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+            </div>
             <h3 id="pauseOverlayTitle">Video Paused — Anomaly Detected</h3>
             <p id="pauseOverlayDesc">Look directly at the camera to resume playback.</p>
             <div class="row">
@@ -230,26 +358,56 @@
             </div>
           </div>
 
-          <!-- In-Video Translucent Scrubber & Controls Overlay -->
+          <!-- Minimal Cinema Controls & Verified/Skipped Scrubber Bar (zero pills, zero emojis) -->
           <div class="video-overlay-bar" id="videoOverlayBar">
-            <div class="missed-notice" id="missedNoticeBar"></div>
-            <div class="timeline-track" id="watchTimelineBar" title="Green = verified · Red = skipped (click to seek)">
+            <div class="timeline-hit" id="timelineHit" aria-label="Seek timeline">
+              <div class="tl-tooltip" id="tlTooltip">
+                <span class="tl-tip-dot" id="tlTipDot"></span>
+                <span id="tlTipText">0:00</span>
+              </div>
+              <div class="timeline-track" id="watchTimelineBar">
+                <div class="tl-hover-ghost" id="tlHoverGhost"></div>
+              </div>
               <div class="tl-playhead" id="tlPlayhead"></div>
             </div>
             <div class="player-ctrl-row">
-              <div class="row" style="gap:6px;">
-                <button type="button" class="ctrl-btn" id="ctrlPlayBtn" title="Play / Pause">▶</button>
-                <button type="button" class="ctrl-btn" id="ctrlMuteBtn" title="Mute / Unmute">🔊</button>
-                <span id="ctrlTimeTxt" style="font-variant-numeric:tabular-nums;">0:00 / 0:00</span>
-                <span class="ver-chip" id="progressSummaryTxt">0% verified</span>
+              <div class="ctrl-group">
+                <button type="button" class="ctrl-btn" id="ctrlPlayBtn" title="Play / Pause (Space)" aria-label="Play or Pause">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path class="icon-play-shape" d="M7.5 5.25c0-1.08 1.18-1.74 2.11-1.18l10.2 6.17c.9.54.9 1.84 0 2.38l-10.2 6.17c-.93.56-2.11-.1-2.11-1.18V5.25z"/>
+                    <g class="icon-pause-shape">
+                      <rect x="6" y="4.5" width="4" height="15" rx="1.4"/>
+                      <rect x="14" y="4.5" width="4" height="15" rx="1.4"/>
+                    </g>
+                  </svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="ctrlRewindBtn" title="Rewind 10s (Left Arrow)" aria-label="Rewind 10 seconds">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <path d="M3 3v5h5"/>
+                  </svg>
+                </button>
+                <button type="button" class="ctrl-btn" id="ctrlMuteBtn" title="Mute / Unmute (M)" aria-label="Mute or Unmute">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+                    <path class="vol-wave" d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    <path class="vol-wave" d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                    <line class="vol-slash" x1="16" y1="9" x2="22" y2="15"/>
+                    <line class="vol-slash" x1="22" y1="9" x2="16" y2="15"/>
+                  </svg>
+                </button>
+                <span class="ctrl-time" id="ctrlTimeTxt">0:00<span class="sep">/</span><span class="dur">0:00</span></span>
               </div>
-              <div class="row" style="gap:6px;">
-                <select class="ctrl-select" id="ctrlRateSel" title="Playback Speed">
-                  <option value="1" selected>1x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                </select>
-                <button type="button" class="ctrl-btn" id="ctrlFsBtn" title="Fullscreen">⛶</button>
+              <div class="ctrl-group">
+                <button type="button" class="ctrl-rate-btn" id="ctrlRateBtn" title="Playback Speed (click to cycle)">1x</button>
+                <button type="button" class="ctrl-btn" id="ctrlFsBtn" title="Fullscreen (F)" aria-label="Toggle Fullscreen">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path class="fs-corner fs-tl" d="M8 3H5a2 2 0 0 0-2 2v3"/>
+                    <path class="fs-corner fs-tr" d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+                    <path class="fs-corner fs-bl" d="M3 16v3a2 2 0 0 0 2 2h3"/>
+                    <path class="fs-corner fs-br" d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+                  </svg>
+                </button>
               </div>
             </div>
           </div>
@@ -538,12 +696,20 @@
     const devLog = document.getElementById("devLog");
     const auditTableBody = document.getElementById("auditTableBody");
     const watchTimelineBar = document.getElementById("watchTimelineBar");
-    const missedNoticeBar = document.getElementById("missedNoticeBar");
+    const timelineHit = document.getElementById("timelineHit");
+    const tlTooltip = document.getElementById("tlTooltip");
+    const tlTipDot = document.getElementById("tlTipDot");
+    const tlTipText = document.getElementById("tlTipText");
+    const tlHoverGhost = document.getElementById("tlHoverGhost");
+    const tlPlayhead = document.getElementById("tlPlayhead");
     const videoOverlayBar = document.getElementById("videoOverlayBar");
+    const playerStageEl = document.getElementById("playerMount");
     const ctrlPlayBtn = document.getElementById("ctrlPlayBtn");
+    const ctrlRewindBtn = document.getElementById("ctrlRewindBtn");
     const ctrlMuteBtn = document.getElementById("ctrlMuteBtn");
     const ctrlTimeTxt = document.getElementById("ctrlTimeTxt");
-    const ctrlRateSel = document.getElementById("ctrlRateSel");
+    const ctrlRateBtn = document.getElementById("ctrlRateBtn");
+    const ctrlFsBtn = document.getElementById("ctrlFsBtn");
     const recordStrip = document.getElementById("recordStrip");
     const recordStateText = document.getElementById("recordStateText");
     const statusBadge = document.getElementById("statusBadge");
@@ -697,94 +863,89 @@
       const pct = videoDuration > 0 ? Math.min(100, Math.round((verifiedSecondsTotal / videoDuration) * 100)) : 0;
       const timeStr = `${fmtSec(currentPlayhead)} / ${fmtSec(videoDuration)}`;
       document.getElementById("mPlayhead").textContent = timeStr;
-      ctrlTimeTxt.textContent = timeStr;
-      ctrlPlayBtn.textContent = playerIsPlaying ? "⏸" : "▶";
+      ctrlTimeTxt.innerHTML = `${fmtSec(currentPlayhead)}<span class="sep">/</span><span class="dur">${fmtSec(videoDuration)}</span>`;
+      ctrlPlayBtn.classList.toggle("is-playing", Boolean(playerIsPlaying));
       document.getElementById("mVerified").textContent = `${Math.round(verifiedSecondsTotal)}s (${pct}%)`;
       document.getElementById("mRate").textContent = `${currentRate.toFixed(2)}x`;
-      document.getElementById("progressSummaryTxt").textContent = `${pct}% verified`;
+      if (!playerIsPlaying) showPlayerControls(false);
     }
 
-    function renderBuckets() {
-      if (videoDuration <= 0) return;
-      if (currentPlayhead > maxReachedSec) maxReachedSec = currentPlayhead;
+    let timelineSegEls = [];
+    let cachedTimelineDur = 0;
+    let isScrubbing = false;
+
+    function buildTimelineSegments() {
+      // Remove only old segment nodes, keeping hover ghost & playhead needle intact (zero flicker)
+      for (const el of timelineSegEls) el.remove();
+      timelineSegEls = [];
+      if (videoDuration <= 0) {
+        cachedTimelineDur = 0;
+        return;
+      }
+      cachedTimelineDur = videoDuration;
       const count = Math.max(1, Math.ceil(videoDuration / BUCKET_SIZE));
-      const maxBucketIdx = Math.floor(maxReachedSec / BUCKET_SIZE);
-
-      // Rebuild proportional segments + live playhead needle
-      watchTimelineBar.innerHTML = "";
-      const skippedRanges = [];
-      let openStart = null;
-
+      const frag = document.createDocumentFragment();
       for (let i = 0; i < count; i++) {
         const segStart = i * BUCKET_SIZE;
         const segEnd = Math.min(videoDuration, (i + 1) * BUCKET_SIZE);
         const widthPct = ((segEnd - segStart) / videoDuration) * 100;
+        const seg = document.createElement("div");
+        seg.className = "tl-seg";
+        seg.style.width = `${widthPct}%`;
+        timelineSegEls.push(seg);
+        frag.appendChild(seg);
+      }
+      watchTimelineBar.insertBefore(frag, tlHoverGhost);
+    }
+
+    function renderBuckets() {
+      if (videoDuration <= 0) {
+        tlPlayhead.style.left = "0%";
+        return;
+      }
+      if (currentPlayhead > maxReachedSec) maxReachedSec = currentPlayhead;
+      if (Math.abs(videoDuration - cachedTimelineDur) > 0.5 || timelineSegEls.length === 0) {
+        buildTimelineSegments();
+      }
+      const maxBucketIdx = Math.floor(maxReachedSec / BUCKET_SIZE);
+      for (let i = 0; i < timelineSegEls.length; i++) {
         const isVerified = verifiedBuckets.has(i);
         const isSkipped = !isVerified && i < maxBucketIdx;
-
-        if (isSkipped) {
-          if (openStart === null) openStart = segStart;
-        } else if (openStart !== null) {
-          skippedRanges.push([openStart, segStart]);
-          openStart = null;
+        const nextCls = isVerified ? "tl-seg verified" : isSkipped ? "tl-seg skipped" : "tl-seg";
+        if (timelineSegEls[i].className !== nextCls) {
+          timelineSegEls[i].className = nextCls;
         }
-
-        const seg = document.createElement("div");
-        seg.className = "tl-seg" + (isVerified ? " verified" : isSkipped ? " skipped" : "");
-        seg.style.width = `${widthPct}%`;
-        seg.title = isVerified
-          ? `${fmtSec(segStart)}–${fmtSec(segEnd)} · Verified watched`
-          : isSkipped
-            ? `${fmtSec(segStart)}–${fmtSec(segEnd)} · Skipped (not counted) — click to watch`
-            : `${fmtSec(segStart)}–${fmtSec(segEnd)} · Remaining`;
-        seg.onclick = (ev) => {
-          ev.stopPropagation();
-          if (!activePlayer || videoDuration <= 0) return;
-          const rect = watchTimelineBar.getBoundingClientRect();
-          const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-          const targetSec = isSkipped ? segStart : ratio * videoDuration;
-          activePlayer.seekTo?.(targetSec);
-          currentPlayhead = targetSec;
-          lastTickPlayhead = targetSec;
-          if (!playerIsPlaying) activePlayer.play?.();
-          renderBuckets();
-          updateRecordBanner();
-        };
-        watchTimelineBar.appendChild(seg);
       }
-      if (openStart !== null) {
-        skippedRanges.push([openStart, Math.min(videoDuration, maxBucketIdx * BUCKET_SIZE)]);
-      }
-
-      const needle = document.createElement("div");
-      needle.className = "tl-playhead";
-      needle.style.left = `${Math.min(100, (currentPlayhead / videoDuration) * 100)}%`;
-      watchTimelineBar.appendChild(needle);
-
-      // Show clean clickable missed-section notice only when skipped gaps exist
-      if (skippedRanges.length > 0) {
-        missedNoticeBar.classList.add("open");
-        missedNoticeBar.innerHTML = `<span style="font-weight:600;">Not watched yet (click to jump):</span>`;
-        for (const [s, e] of skippedRanges) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "missed-pill";
-          btn.textContent = `${fmtSec(s)}–${fmtSec(e)}`;
-          btn.title = `Jump to ${fmtSec(s)} to watch missed section`;
-          btn.onclick = () => {
-            if (!activePlayer) return;
-            activePlayer.seekTo?.(s);
-            currentPlayhead = s;
-            lastTickPlayhead = s;
-            activePlayer.play?.();
-          };
-          missedNoticeBar.appendChild(btn);
-        }
-      } else {
-        missedNoticeBar.classList.remove("open");
-        missedNoticeBar.innerHTML = "";
+      if (!isScrubbing) {
+        const pct = Math.max(0, Math.min(100, (currentPlayhead / videoDuration) * 100));
+        tlPlayhead.style.left = `${pct}%`;
       }
     }
+
+    /* ---------------- Auto-Hide Cinema Controls ---------------- */
+    let hideControlsTimer = null;
+    let hoveringControls = false;
+    function showPlayerControls(autoHide = true) {
+      playerStageEl.classList.remove("controls-hidden");
+      if (hideControlsTimer) { clearTimeout(hideControlsTimer); hideControlsTimer = null; }
+      if (autoHide && playerIsPlaying && !hoveringControls && !isScrubbing && !pausedByAnomaly) {
+        hideControlsTimer = setTimeout(() => {
+          if (playerIsPlaying && !hoveringControls && !isScrubbing && !pausedByAnomaly) {
+            playerStageEl.classList.add("controls-hidden");
+          }
+        }, 2400);
+      }
+    }
+    playerStageEl.addEventListener("pointermove", () => showPlayerControls(true));
+    playerStageEl.addEventListener("pointerenter", () => showPlayerControls(true));
+    playerStageEl.addEventListener("pointerleave", () => {
+      hoveringControls = false;
+      if (playerIsPlaying && !isScrubbing && !pausedByAnomaly) {
+        playerStageEl.classList.add("controls-hidden");
+      }
+    });
+    videoOverlayBar.addEventListener("pointerenter", () => { hoveringControls = true; showPlayerControls(false); });
+    videoOverlayBar.addEventListener("pointerleave", () => { hoveringControls = false; showPlayerControls(true); });
 
     /* ---------------- Unified YouTube / Vimeo / MP4 Player ---------------- */
     function parseVideoSource(raw) {
@@ -832,6 +993,7 @@
       if (!parsed) { alert("Please enter a valid YouTube or Vimeo URL."); return; }
       currentVideoId = `${parsed.provider}-${parsed.id}`;
       verifiedBuckets.clear(); verifiedSecondsTotal = 0; videoDuration = 0; maxReachedSec = 0;
+      cachedTimelineDur = 0; buildTimelineSegments();
       currentPlayhead = 0; lastTickPlayhead = 0; lastHeartbeatWallMs = 0; playerIsPlaying = false;
       syncServerWatchState();
 
@@ -1629,38 +1791,138 @@
       challengeBanner.textContent = data.ready ? "Camera Readiness PASSED!" : `Issues: ${(data.issues || []).join(", ")}`;
     }
 
-    // Event wiring
+    // Event wiring — Sleek Animated Controls, Smooth Pointer Scrubbing & Keyboard Shortcuts
+    const ALLOWED_RATES = [1, 1.25, 1.5];
+
     ctrlPlayBtn.onclick = () => {
       if (!activePlayer) return;
       if (playerIsPlaying) activePlayer.pause(); else activePlayer.play();
+      showPlayerControls(true);
     };
+
+    ctrlRewindBtn.onclick = () => {
+      if (!activePlayer) return;
+      ctrlRewindBtn.classList.remove("spinning");
+      void ctrlRewindBtn.offsetWidth;
+      ctrlRewindBtn.classList.add("spinning");
+      setTimeout(() => ctrlRewindBtn.classList.remove("spinning"), 320);
+      const target = Math.max(0, currentPlayhead - 10);
+      activePlayer.seekTo?.(target);
+      currentPlayhead = target;
+      lastTickPlayhead = target;
+      renderBuckets();
+      updateRecordBanner();
+      showPlayerControls(true);
+    };
+
     ctrlMuteBtn.onclick = () => {
       if (!activePlayer?.toggleMute) return;
       const muted = activePlayer.toggleMute();
-      ctrlMuteBtn.textContent = muted ? "🔇" : "🔊";
+      ctrlMuteBtn.classList.toggle("is-muted", Boolean(muted));
+      showPlayerControls(true);
     };
-    ctrlRateSel.onchange = (e) => {
-      const rate = Number(e.target.value || 1);
-      activePlayer?.setRate?.(rate);
-      onRateChanged(rate);
+
+    ctrlRateBtn.onclick = () => {
+      const idx = ALLOWED_RATES.indexOf(currentRate);
+      const nextRate = ALLOWED_RATES[(idx + 1) % ALLOWED_RATES.length];
+      ctrlRateBtn.textContent = `${nextRate}x`;
+      activePlayer?.setRate?.(nextRate);
+      onRateChanged(nextRate);
+      showPlayerControls(true);
     };
-    document.getElementById("ctrlFsBtn").onclick = () => {
-      const stage = document.getElementById("playerMount");
+
+    ctrlFsBtn.onclick = () => {
       if (document.fullscreenElement) document.exitFullscreen?.();
-      else stage.requestFullscreen?.();
+      else playerStageEl.requestFullscreen?.();
     };
-    watchTimelineBar.onclick = (ev) => {
+    document.addEventListener("fullscreenchange", () => {
+      ctrlFsBtn.classList.toggle("is-fs", Boolean(document.fullscreenElement));
+    });
+
+    // Smooth pointer hover preview + click/drag scrubbing on the verified/skipped progress bar
+    function updateHoverTooltip(clientX) {
+      if (videoDuration <= 0) return 0;
+      const rect = timelineHit.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const hoverSec = ratio * videoDuration;
+      const bIdx = Math.floor(hoverSec / BUCKET_SIZE);
+      const maxBucketIdx = Math.floor(maxReachedSec / BUCKET_SIZE);
+      const isVerified = verifiedBuckets.has(bIdx);
+      const isSkipped = !isVerified && bIdx < maxBucketIdx;
+
+      tlHoverGhost.style.width = `${ratio * 100}%`;
+      const clampedLeft = Math.max(6, Math.min(94, ratio * 100));
+      tlTooltip.style.left = `${clampedLeft}%`;
+      tlTipDot.className = "tl-tip-dot" + (isVerified ? " verified" : isSkipped ? " skipped" : "");
+      tlTipText.textContent = isVerified
+        ? `${fmtSec(hoverSec)} · Verified`
+        : isSkipped
+          ? `${fmtSec(hoverSec)} · Skipped`
+          : fmtSec(hoverSec);
+      return hoverSec;
+    }
+
+    function commitSeek(targetSec) {
       if (!activePlayer || videoDuration <= 0) return;
-      const rect = watchTimelineBar.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-      const targetSec = ratio * videoDuration;
       activePlayer.seekTo?.(targetSec);
       currentPlayhead = targetSec;
       lastTickPlayhead = targetSec;
-      if (!playerIsPlaying) activePlayer.play?.();
+      if (!playerIsPlaying && !pausedByAnomaly) activePlayer.play?.();
       renderBuckets();
       updateRecordBanner();
-    };
+    }
+
+    timelineHit.addEventListener("pointermove", (ev) => {
+      const hoverSec = updateHoverTooltip(ev.clientX);
+      if (isScrubbing && videoDuration > 0) {
+        tlPlayhead.style.left = `${Math.max(0, Math.min(100, (hoverSec / videoDuration) * 100))}%`;
+        ctrlTimeTxt.innerHTML = `${fmtSec(hoverSec)}<span class="sep">/</span><span class="dur">${fmtSec(videoDuration)}</span>`;
+      }
+    });
+
+    timelineHit.addEventListener("pointerdown", (ev) => {
+      if (!activePlayer || videoDuration <= 0) return;
+      isScrubbing = true;
+      timelineHit.classList.add("scrubbing");
+      timelineHit.setPointerCapture?.(ev.pointerId);
+      const hoverSec = updateHoverTooltip(ev.clientX);
+      tlPlayhead.style.left = `${Math.max(0, Math.min(100, (hoverSec / videoDuration) * 100))}%`;
+    });
+
+    timelineHit.addEventListener("pointerup", (ev) => {
+      if (!isScrubbing) return;
+      isScrubbing = false;
+      timelineHit.classList.remove("scrubbing");
+      timelineHit.releasePointerCapture?.(ev.pointerId);
+      const targetSec = updateHoverTooltip(ev.clientX);
+      commitSeek(targetSec);
+    });
+
+    timelineHit.addEventListener("pointercancel", () => {
+      isScrubbing = false;
+      timelineHit.classList.remove("scrubbing");
+    });
+
+    // Keyboard shortcuts when player is focused
+    playerStageEl.addEventListener("keydown", (ev) => {
+      if (!activePlayer) return;
+      if (ev.code === "Space" || ev.key === "k" || ev.key === "K") {
+        ev.preventDefault();
+        ctrlPlayBtn.click();
+      } else if (ev.key === "m" || ev.key === "M") {
+        ev.preventDefault();
+        ctrlMuteBtn.click();
+      } else if (ev.key === "f" || ev.key === "F") {
+        ev.preventDefault();
+        ctrlFsBtn.click();
+      } else if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        commitSeek(Math.max(0, currentPlayhead - 5));
+      } else if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        commitSeek(Math.min(videoDuration || currentPlayhead + 5, currentPlayhead + 5));
+      }
+    });
     document.getElementById("presetSelect").onchange = (e) => { document.getElementById("videoUrlInput").value = e.target.value; mountVideo(e.target.value); };
     document.getElementById("loadVideoBtn").onclick = () => mountVideo(document.getElementById("videoUrlInput").value);
     document.getElementById("claimLeaseBtn").onclick = claimTabLease;
