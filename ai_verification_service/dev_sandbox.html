@@ -317,6 +317,7 @@
             <div style="font-size:12px;font-weight:600;">Calibrated 3-Angle Reference</div>
             <div id="refStatusText" class="sub-txt">Not enrolled — complete 3-angle calibration (Front, Left, Right) before verification</div>
           </div>
+          <button type="button" class="sec" id="clearEnrollBtn" style="display:none;padding:5px 9px;font-size:11px;">Clear Face</button>
         </div>
       </div>
     </div>
@@ -1498,14 +1499,16 @@
           imgL.src = calibCaptured[1]; imgL.style.display = "inline-block";
           imgR.src = calibCaptured[2]; imgR.style.display = "inline-block";
           const consPct = data.min_consistency_sim != null ? `${Math.round(data.min_consistency_sim * 100)}%` : "100%";
-          document.getElementById("refStatusText").textContent =
-            `Calibrated (3-Angle 128-d · Yaw Δ ${data.yaw_span_deg}° · Consistency ${consPct})`;
+          const summaryTxt = `Calibrated (3-Angle 128-d · Yaw Δ ${data.yaw_span_deg}° · Consistency ${consPct})`;
+          document.getElementById("refStatusText").textContent = summaryTxt;
+          document.getElementById("clearEnrollBtn").style.display = "inline-block";
+          saveEnrollmentToStorage(data.embedding, calibCaptured, summaryTxt);
           guide.className = "banner info";
           guide.textContent = data.reason || "3-angle face calibration succeeded!";
           statusBadge.textContent = "Calibrated";
           statusBadge.className = "badge ok";
           stopReasons.aiBlocked = null;
-          logEvent("CALIBRATED", true, data.reason || "3-angle calibrated enrollment active");
+          logEvent("CALIBRATED", true, data.reason || "3-angle calibrated enrollment saved locally");
           closeCalibModal();
           updateRecordBanner();
           await runCheck();
@@ -1777,11 +1780,78 @@
       }
     };
 
+    // Persistent local enrollment storage (survives refreshes & server restarts)
+    const ENROLL_STORAGE_KEY = "edwatch_sandbox_enrollment_v1";
+    const BLANK_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+
+    function downscaleThumbB64(dataUrl) {
+      return new Promise((resolve) => {
+        if (!dataUrl) return resolve("");
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement("canvas");
+          c.width = 120; c.height = 90;
+          c.getContext("2d").drawImage(img, 0, 0, 120, 90);
+          resolve(c.toDataURL("image/jpeg", 0.72));
+        };
+        img.onerror = () => resolve("");
+        img.src = dataUrl;
+      });
+    }
+
+    async function saveEnrollmentToStorage(embedding, rawFrames, summary) {
+      try {
+        const thumbs = await Promise.all((rawFrames || []).slice(0, 3).map(downscaleThumbB64));
+        localStorage.setItem(
+          ENROLL_STORAGE_KEY,
+          JSON.stringify({ embedding, thumbs, summary, savedAt: Date.now() })
+        );
+      } catch {}
+    }
+
+    function restoreEnrollmentFromStorage() {
+      try {
+        const raw = localStorage.getItem(ENROLL_STORAGE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (!saved || !Array.isArray(saved.embedding) || saved.embedding.length !== 128) return;
+        refEmbedding = saved.embedding;
+        const thumbs = Array.isArray(saved.thumbs) ? saved.thumbs : [];
+        if (thumbs[0]) document.getElementById("refPhotoImg").src = thumbs[0];
+        if (thumbs[1]) { const el = document.getElementById("refPhotoLeft"); el.src = thumbs[1]; el.style.display = "inline-block"; }
+        if (thumbs[2]) { const el = document.getElementById("refPhotoRight"); el.src = thumbs[2]; el.style.display = "inline-block"; }
+        document.getElementById("refStatusText").textContent =
+          (saved.summary || "Calibrated (3-Angle 128-d)") + " · Saved";
+        document.getElementById("clearEnrollBtn").style.display = "inline-block";
+        statusBadge.textContent = "Enrolled (Saved)";
+        statusBadge.className = "badge ok";
+        stopReasons.aiBlocked = null;
+        logEvent("ENROLL_RESTORED", true, "Restored saved 3-angle face calibration from browser");
+      } catch {}
+    }
+
+    document.getElementById("clearEnrollBtn").onclick = () => {
+      try { localStorage.removeItem(ENROLL_STORAGE_KEY); } catch {}
+      refEmbedding = null;
+      document.getElementById("refPhotoImg").src = BLANK_GIF;
+      document.getElementById("refPhotoLeft").style.display = "none";
+      document.getElementById("refPhotoRight").style.display = "none";
+      document.getElementById("refStatusText").textContent =
+        "Not enrolled — complete 3-angle calibration (Front, Left, Right) before verification";
+      document.getElementById("clearEnrollBtn").style.display = "none";
+      statusBadge.textContent = "Enrollment Required";
+      statusBadge.className = "badge warn";
+      stopReasons.aiBlocked = "ENROLLMENT REQUIRED (CALIBRATE FIRST)";
+      logEvent("ENROLL_CLEARED", false, "Saved face cleared — recalibrate to continue");
+      updateRecordBanner();
+    };
+
     // Auto-monitor every 2 seconds when enabled (keeps running even while video is paused on anomaly)
     setInterval(() => {
       if (document.getElementById("autoPoll").checked && !calibrating) runCheck();
     }, 2000);
 
+    restoreEnrollmentFromStorage();
     mountVideo(document.getElementById("videoUrlInput").value);
     startCamera(false);
   </script>
